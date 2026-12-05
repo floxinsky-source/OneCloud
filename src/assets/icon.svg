@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b0b0c"/>
+      <stop offset="1" stop-color="#050505"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#E10613" stop-opacity="0.42"/>
+      <stop offset="0.6" stop-color="#B1060F" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#B1060F" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="red" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#E10613"/>
+      <stop offset="0.55" stop-color="#C5070F"/>
+      <stop offset="1" stop-color="#B1060F"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="512" height="512" rx="114" ry="114" fill="url(#bg)"/>
+  <circle cx="256" cy="262" r="236" fill="url(#glow)"/>
+  <!-- белая обводка-стикер, смещённая относительно красной формы -->
+  <path d="M221.4 59.5L248.9 106.5L273.0 42.1L271.6 191.5L330.3 73.4L324.3 124.7L370.5 77.2L310.5 208.7L440.3 149.8L340.5 239.9L439.4 272.3L310.4 270.1L431.8 371.7L304.3 302.3L350.5 447.4L273.5 336.8L287.6 421.8L263.7 383.3L243.8 437.0L233.3 330.9L138.3 438.8L201.6 311.6L88.2 354.5L184.4 278.4L52.7 250.4L203.3 241.4L76.8 178.5L127.5 185.4L83.4 137.0L216.8 220.8L163.1 115.5L240.4 196.3Z" transform="translate(-7,-7)" fill="none" stroke="#ffffff" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" opacity="0.96"/>
+  <path d="M221.4 59.5L248.9 106.5L273.0 42.1L271.6 191.5L330.3 73.4L324.3 124.7L370.5 77.2L310.5 208.7L440.3 149.8L340.5 239.9L439.4 272.3L310.4 270.1L431.8 371.7L304.3 302.3L350.5 447.4L273.5 336.8L287.6 421.8L263.7 383.3L243.8 437.0L233.3 330.9L138.3 438.8L201.6 311.6L88.2 354.5L184.4 278.4L52.7 250.4L203.3 241.4L76.8 178.5L127.5 185.4L83.4 137.0L216.8 220.8L163.1 115.5L240.4 196.3Z" fill="url(#red)"/>
+  <!-- маленькая белая контурная звёздочка слева -->
+  <path d="M92.0 82.0L99.4 101.8L120.5 102.7L104.0 115.9L109.6 136.3L92.0 124.6L74.4 136.3L80.0 115.9L63.5 102.7L84.6 101.8Z" fill="none" stroke="#ffffff" stroke-width="6" stroke-linejoin="round" transform="rotate(-14 92 112)"/>
+  <!-- маленькая белая искорка справа внизу -->
+  <path d="M416 378Q422.6 401.4 446 408Q422.6 414.6 416 438Q409.4 414.6 386 408Q409.4 401.4 416 378Z" fill="#ffffff"/>
+  <circle cx="372" cy="440" r="6" fill="#ffffff"/>
+</svg>

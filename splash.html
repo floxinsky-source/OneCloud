@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <title>OneCloud music — запуск</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+        user-select: none;
+      }
+      /* круглый «пятно»-фон приложения: тёмный, с фирменным красным свечением */
+      .stage {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        border-radius: 50%;
+        background: radial-gradient(120% 100% at 50% 0%, rgba(225, 6, 19, 0.16), rgba(8, 8, 9, 0.98) 62%);
+        box-shadow: 0 20px 80px rgba(225, 6, 19, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        opacity: 0;
+        transition: opacity 0.4s ease;
+      }
+      .stage.visible {
+        opacity: 1;
+      }
+      .stage.closing {
+        opacity: 0;
+      }
+      .logo {
+        width: 96px;
+        height: 96px;
+        filter: drop-shadow(0 0 24px rgba(225, 6, 19, 0.55));
+        animation: soft-pulse 2s ease-in-out infinite;
+      }
+      .title {
+        color: #fff;
+        font-size: 21px;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        text-shadow: 0 0 18px rgba(225, 6, 19, 0.45);
+      }
+      .status {
+        color: rgba(255, 255, 255, 0.55);
+        font-size: 12.5px;
+        font-weight: 600;
+        min-height: 18px;
+        transition: color 0.3s ease;
+      }
+      .dots {
+        display: flex;
+        gap: 7px;
+      }
+      .dots span {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.16);
+        transition: background 0.35s ease, box-shadow 0.35s ease;
+      }
+      .dots span.on {
+        background: #e10613;
+        box-shadow: 0 0 10px rgba(225, 6, 19, 0.8);
+      }
+      @keyframes soft-pulse {
+        0%,
+        100% {
+          opacity: 0.8;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 1;
+          transform: scale(1.05);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .logo {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage" id="stage">
+      <svg class="logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="32" cy="32" r="30" stroke="#E10613" stroke-width="3.5" />
+        <path
+          d="M46 21.5c-2.6-2.6-7.4-4-12.6-3.2-7 1.1-12.9 6.4-14.1 13.4-1 5.8 1.5 10.6 6.1 11.4 4.2.7 8.6-2.2 9.4-6.8.6-3.6-1.3-6.9-4.6-7.5-2.9-.5-5.7 1.3-6.2 4.2-.4 2.3.8 4.4 2.9 4.8 1.6.3 3.2-.6 3.5-2.3.2-1.3-.5-2.5-1.7-2.7-.7-.1-1.4.2-1.5 1-.1.6.2 1.2.9 1.3"
+          stroke="#E10613"
+          stroke-width="2.6"
+          stroke-linecap="round"
+          fill="none"
+        />
+      </svg>
+      <div class="title">OneCloud music</div>
+      <div class="status" id="status">Запуск...</div>
+      <div class="dots" id="dots"><span></span><span></span><span></span></div>
+    </div>
+    <script type="module">
+      const stage = document.getElementById("stage");
+      const statusEl = document.getElementById("status");
+      const dots = document.querySelectorAll("#dots span");
+      let done = false;
+      let dotIdx = -1;
+
+      // точки мягко «бегут» по кругу, пока идёт загрузка
+      setInterval(() => {
+        if (done) return;
+        dotIdx = (dotIdx + 1) % dots.length;
+        dots.forEach((d, i) => d.classList.toggle("on", i === dotIdx));
+      }, 420);
+
+      window.splashBridge?.onStatus((text) => {
+        if (!done) statusEl.textContent = text || "Запуск...";
+      });
+      window.splashBridge?.onDone(() => {
+        done = true;
+        statusEl.textContent = "Готово";
+        dots.forEach((d) => d.classList.add("on"));
+        stage.classList.add("closing");
+      });
+
+      // появление заставки (main показывает окно на ready-to-show)
+      requestAnimationFrame(() => stage.classList.add("visible"));
+    </script>
+  </body>
+</html>

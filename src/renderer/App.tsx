@@ -1,0 +1,317 @@
+// Корневой компонент: шапка, навигация, фон, страницы с spring-анимацией
+// (fade + slide + blur, направление зависит от порядка пунктов), полноэкранный
+// текст, панель очереди, модалки и тосты.
+// Горячие клавиши: пробел — плей/пауза, ←/→ — ±5с, Ctrl+←/→ — пред/след,
+// L — лайк, F — полноэкранный текст, Esc — выход.
+import { AnimatePresence, motion } from "framer-motion";
+import { useEffect, useRef } from "react";
+import { api } from "./api";
+import { AccountsModal } from "./components/AccountsModal";
+import { Background } from "./components/Background";
+import { CustomLyricsModal } from "./components/CustomLyricsModal";
+import { FullscreenLyrics } from "./components/FullscreenLyrics";
+import { LyricsPickerModal } from "./components/LyricsPickerModal";
+import { NavBar } from "./components/NavBar";
+import { QueuePanel } from "./components/QueuePanel";
+import { TapSyncModal } from "./components/TapSyncModal";
+import { PlaylistPickerModal } from "./components/PlaylistPickerModal";
+import { TrackContextMenu } from "./components/TrackContextMenu";
+import { TrackMetaModal } from "./components/TrackMetaModal";
+import { TitleBar } from "./components/TitleBar";
+import { Toaster } from "./components/Toaster";
+import { HistoryPage, LikesPage, PlaylistsPage } from "./pages/LibraryPages";
+import { LocalPlaylistsPage } from "./pages/LocalPlaylistsPage";
+import { ArtistPage } from "./pages/ArtistPage";
+import { ChartsPage, FeedPage } from "./pages/DiscoverPages";
+import { HomePage } from "./pages/HomePage";
+import { NowPlayingPage } from "./pages/NowPlayingPage";
+import { PlaylistPage } from "./pages/PlaylistPage";
+import { SearchPage } from "./pages/SearchPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { TrackPage } from "./pages/TrackPage";
+import { PAGE_ORDER, useApp, type Page } from "./store";
+import { rgbTripleOf } from "./lib/palette";
+
+const PAGE_SPRING = { type: "spring" as const, stiffness: 250, damping: 28, mass: 0.9 };
+
+export function App() {
+  const page = useApp((s) => s.page);
+  const fullscreen = useApp((s) => s.fullscreen);
+  const lyricScale = useApp((s) => s.ui.lyricScale);
+  const palette = useApp((s) => s.palette);
+
+  // инициализация стора: настройки, сессия, заставка (splashStatus/splashDone внутри init)
+  useEffect(() => {
+    void useApp.getState().init();
+  }, []);
+
+  // автообновление: когда обновление скачалось — тихий тост с подсказкой
+  useEffect(() => {
+    return api().onUpdateState((state) => {
+      if (state.status === "downloaded") {
+        useApp.getState().toast(`Обновление до версии ${state.version ?? ""} скачано — установится при выходе`, "success");
+      }
+    });
+  }, []);
+
+  // масштаб текста песен — CSS-переменная для SyncedLyrics
+  useEffect(() => {
+    document.documentElement.style.setProperty("--lyr-scale", String(lyricScale));
+  }, [lyricScale]);
+
+  // палитра обложки — CSS-переменные для акцентов (подсветка слов, кнопки, свечение)
+  const preset = useApp((s) => s.ui.accentPreset);
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty("--oc-accent-rgb", rgbTripleOf(palette.accent));
+    root.setProperty("--oc-accent2-rgb", rgbTripleOf(palette.accent2));
+    root.setProperty("--oc-accent", palette.accent);
+    root.setProperty("--oc-accent2", palette.accent2);
+    root.setProperty("--oc-light", palette.light);
+    root.setProperty("--oc-dark", palette.dark);
+    // фиксированный пресет перекрывает палитру обложки
+    if (preset && preset !== "auto") {
+      root.setProperty("--oc-accent", preset);
+      root.setProperty("--oc-accent-rgb", rgbTripleOf(preset));
+    }
+  }, [palette, preset]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const st = useApp.getState();
+      const target = e.target as HTMLElement | null;
+      const typing = Boolean(
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable),
+      );
+
+      if (e.code === "Space" && !typing) {
+        e.preventDefault();
+        // если фокус на кнопке — снимаем, чтобы пробел не «нажал» её повторно
+        if (target && target.tagName === "BUTTON") target.blur();
+        if (st.current) st.togglePlay();
+        return;
+      }
+
+      // стрелки: перемотка ±5с; с Ctrl — предыдущий/следующий трек
+      if (!typing && e.key === "ArrowLeft" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        if (st.current) st.seek(Math.max(0, (st.position || 0) - 5));
+        return;
+      }
+      if (!typing && e.key === "ArrowRight" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        if (st.current) st.seek((st.position || 0) + 5);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "ArrowLeft") {
+        e.preventDefault();
+        st.prev();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "ArrowRight") {
+        e.preventDefault();
+        st.next();
+        return;
+      }
+
+      // L — лайк текущему треку (без модификаторов, чтобы не мешать Ctrl+L и Alt+L)
+      if (
+        !typing &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.key === "l" || e.key === "L" || e.key === "л" || e.key === "Л")
+      ) {
+        if (st.current && st.profile) void st.toggleLike(st.current);
+        return;
+      }
+
+      // F — полноэкранный текст
+      if (
+        !typing &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.key === "f" || e.key === "F" || e.key === "а" || e.key === "А")
+      ) {
+        if (st.current) st.setFullscreen(!st.fullscreen);
+        return;
+      }
+
+      // [ и ] (и «х»/«ъ» в русской раскладке) — мелкий сдвиг текста ±0.1с
+      if (
+        !typing &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.key === "[" || e.key === "х" || e.key === "Х")
+      ) {
+        e.preventDefault();
+        if (st.current) st.shiftLyrics(-0.1);
+        return;
+      }
+      if (
+        !typing &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.key === "]" || e.key === "ъ" || e.key === "Ъ")
+      ) {
+        e.preventDefault();
+        if (st.current) st.shiftLyrics(0.1);
+        return;
+      }
+
+      // M — очередь (панель)
+      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "m" || e.key === "M" || e.key === "ь" || e.key === "Ь")) {
+        st.toggleQueue();
+        return;
+      }
+
+      // ? — окно со списком горячих клавиш (shift+/)
+      if (!typing && (e.key === "?" || (e.shiftKey && e.key === "/"))) {
+        e.preventDefault();
+        st.toggleHelp();
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (st.menu) st.closeMenu();
+        else if (st.fullscreen) st.setFullscreen(false);
+        else if (st.metaFor != null) st.closeMetaModal();
+        else if (st.queueOpen) st.toggleQueue();
+        else if (st.customModal != null) st.closeCustomModal();
+        else if (st.lyricsPickerOpen) st.closeLyricsPicker();
+        else if (st.helpOpen) st.toggleHelp();
+        else if (st.tapSyncOpen) st.closeTapSync();
+        else if (st.pickerFor != null) st.closePicker();
+        // на экране «Сейчас играет» Esc возвращает туда, откуда пришли
+        else if (st.page === "now") st.goBack();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <div className="h-full flex flex-col">
+      <Background />
+      <TitleBar />
+      <NavBar />
+
+      <main className="flex-1 min-h-0 relative">
+        <PageTransition pageKey={page} order={PAGE_ORDER[page]}>
+          {page === "home" && <HomePage />}
+          {page === "feed" && <FeedPage />}
+          {page === "charts" && <ChartsPage />}
+          {page === "now" && <NowPlayingPage />}
+          {page === "search" && <SearchPage />}
+          {page === "likes" && <LikesPage />}
+          {page === "playlists" && <PlaylistsPage />}
+          {page === "mine" && <LocalPlaylistsPage />}
+          {page === "history" && <HistoryPage />}
+          {page === "settings" && <SettingsPage />}
+          {page === "playlist" && <PlaylistPage />}
+          {page === "artist" && <ArtistPage />}
+          {page === "track" && <TrackPage />}
+        </PageTransition>
+      </main>
+
+      <AnimatePresence>{fullscreen && <FullscreenLyrics key="fullscreen-lyrics" />}</AnimatePresence>
+      <QueuePanel />
+      <CustomLyricsModal />
+      <LyricsPickerModal />
+      <HelpModal />
+      <TapSyncModal />
+      <PlaylistPickerModal />
+      <TrackMetaModal />
+      <TrackContextMenu />
+      <AccountsModal />
+      <Toaster />
+    </div>
+  );
+}
+
+/** Окно горячих клавиш (открывается клавишей «?»). */
+function HelpModal() {
+  const open = useApp((s) => s.helpOpen);
+  const close = () => useApp.getState().toggleHelp();
+  const rows: [string, string][] = [
+    ["Пробел", "плей / пауза"],
+    ["← / →", "перемотка ±5 секунд"],
+    ["Ctrl+← / Ctrl+→", "предыдущий / следующий трек"],
+    ["L", "лайк текущего трека"],
+    ["F", "полноэкранный текст"],
+    ["M", "очередь"],
+    ["Ctrl+K", "поиск"],
+    ["[ / ]", "сдвиг текста на ±0.1с (отстаёт — плюс, спешит — минус)"],
+    ["?", "этот список"],
+    ["Esc", "закрыть / вернуться назад"],
+    ["Медиа-клавиши клавиатуры", "плей / пауза, трек вперёд/назад — работают и из фона"],
+  ];
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="fixed inset-0 z-[80] flex items-center justify-center p-6"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={close}
+          style={{ background: "rgba(0,0,0,0.6)", backdropFilter: "blur(8px)" }}
+        >
+          <motion.div
+            className="w-full max-w-[440px] rounded-3xl border border-white/[0.1] p-6 no-drag"
+            initial={{ opacity: 0, scale: 0.94, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 12 }}
+            transition={{ type: "spring", stiffness: 300, damping: 28 }}
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: "linear-gradient(180deg, #17171a, #101012)" }}
+          >
+            <div className="text-[16px] font-extrabold mb-4">Горячие клавиши</div>
+            <div className="flex flex-col gap-2">
+              {rows.map(([k, v]) => (
+                <div key={k} className="flex items-center justify-between gap-4 text-[13px]">
+                  <span className="px-2.5 py-1 rounded-lg bg-white/[0.07] border border-white/[0.12] font-bold text-[12px] tabular-nums">{k}</span>
+                  <span className="text-white/60 text-right">{v}</span>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** Обёртка страницы: fade + slide + blur, направление по порядку пунктов навигации. */
+function PageTransition({
+  pageKey,
+  order,
+  children,
+}: {
+  pageKey: Page;
+  order: number;
+  children: React.ReactNode;
+}) {
+  // предыдущий порядок храним в ref — определяем направление перехода
+  const prevRef = useRef(order);
+  const dir = order >= prevRef.current ? 1 : -1;
+  prevRef.current = order;
+
+  return (
+    <AnimatePresence mode="wait" initial={false} custom={dir}>
+      <motion.div
+        key={pageKey}
+        className="absolute inset-0"
+        initial={{ opacity: 0, x: dir * 34, filter: "blur(10px)" }}
+        animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
+        exit={{ opacity: 0, x: -dir * 26, filter: "blur(10px)" }}
+        transition={PAGE_SPRING}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
+  );
+}
