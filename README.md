@@ -1,3 +1,4 @@
+<img width="512" height="512" alt="icon" src="https://github.com/user-attachments/assets/99267355-6861-49c2-a067-79650f0711eb" />
 # OneCloud music
 
 Десктопный клиент SoundCloud для Windows с синхронными текстами песен.
