@@ -1,5 +1,6 @@
 // Динамик-айленд: прозрачное окно поверх всех, видно когда приложение не в фокусе.
-import { BrowserWindow, ipcMain, screen } from "electron";
+import fs from "node:fs";
+import { app, BrowserWindow, globalShortcut, ipcMain, screen } from "electron";
 import path from "node:path";
 import { IPC } from "../shared/ipc";
 import { getMainWindow } from "./window";
@@ -8,13 +9,15 @@ import { islandHtml } from "./islandHtml";
 let win: BrowserWindow | null = null;
 let dot = false;
 let track = false;
+let muted = false; // Ctrl+Alt+I
+const dotFile = () => path.join(app.getPath("userData"), "island-dot");
 
 function place(): void {
   const a = screen.getPrimaryDisplay().workArea;
   win?.setBounds(
     dot
       ? { x: a.x + 6, y: a.y + 6, width: 28, height: 28 }
-      : { x: a.x + Math.round((a.width - 420) / 2), y: a.y + 4, width: 420, height: 180 },
+      : { x: a.x + Math.round((a.width - 470) / 2), y: a.y + 4, width: 470, height: 190 },
   );
 }
 
@@ -23,7 +26,7 @@ function sync(): void {
   const main = getMainWindow();
   const away = !main || !main.isVisible() || main.isMinimized() || !main.isFocused();
   // фокус на самом айленде не должен его прятать
-  if (track && (away || win.isFocused())) {
+  if (track && !muted && (away || win.isFocused())) {
     if (!win.isVisible()) {
       win.showInactive();
       win.webContents.send("island:show");
@@ -37,9 +40,12 @@ export function createIsland(): void {
     skipTaskbar: true, focusable: false, hasShadow: false, fullscreenable: false,
     webPreferences: { preload: path.join(__dirname, "../preload/island.js"), sandbox: true },
   });
+  dot = fs.existsSync(dotFile()); // помним, что айленд скрыт
+  globalShortcut.register("Control+Alt+I", () => { muted = !muted; sync(); });
   win.setAlwaysOnTop(true, "screen-saver");
   place();
-  win.setIgnoreMouseEvents(true, { forward: true });
+  win.setIgnoreMouseEvents(!dot, { forward: true });
+  win.webContents.on("did-finish-load", () => win?.webContents.send("island:mode", dot));
   void win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(islandHtml));
 
   ipcMain.on("island:state", (_e, s) => {
@@ -51,6 +57,8 @@ export function createIsland(): void {
   ipcMain.on("island:cmd", (_e, cmd: string) => getMainWindow()?.webContents.send(IPC.media, cmd));
   ipcMain.on("island:dot", (_e, on: boolean) => {
     dot = on;
+    if (on) fs.writeFileSync(dotFile(), "");
+    else fs.rmSync(dotFile(), { force: true });
     place();
     win?.setIgnoreMouseEvents(!on, { forward: true });
     win?.webContents.send("island:mode", on);

@@ -114,6 +114,8 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
         if (cmd === "toggle") st.togglePlay();
         else if (cmd === "next") st.next();
         else if (cmd === "prev") st.prev();
+      else if (cmd === ("like" as string) && st.current) void st.toggleLike(st.current);
+      else if ((cmd as string).startsWith("seek:")) st.seek(Number((cmd as string).slice(5)) * st.duration);
         else if (cmd === "seek" && arg != null) st.seek(arg);
       },
       // поток всегда возвращает полный трек: если в очереди была заглушка из

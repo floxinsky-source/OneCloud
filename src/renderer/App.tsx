@@ -1,3 +1,4 @@
+import { startIslandBridge } from "./islandBridge";
 // Корневой компонент: шапка, навигация, фон, страницы с spring-анимацией
 // (fade + slide + blur, направление зависит от порядка пунктов), полноэкранный
 // текст, панель очереди, модалки и тосты.
@@ -45,15 +46,7 @@ const TrackPage = lazy(() => import("./pages/TrackPage").then((m) => ({ default:
 const FullscreenLyrics = lazy(() => import("./components/FullscreenLyrics").then((m) => ({ default: m.FullscreenLyrics })));
 
 export function App() {
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const { current: c, playing, position, duration } = useApp.getState();
-      api().islandState(
-        c ? { title: c.title, artist: c.user?.username ?? "", cover: c.artwork_url ?? "", playing, position, duration } : null,
-      );
-    }, 500);
-    return () => window.clearInterval(id);
-  }, []);
+  useEffect(() => startIslandBridge(), []);
   const page = useApp((s) => s.page);
   const fullscreen = useApp((s) => s.fullscreen);
   const lyricScale = useApp((s) => s.ui.lyricScale);

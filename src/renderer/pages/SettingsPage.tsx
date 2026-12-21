@@ -1,3 +1,4 @@
+import { IslandStats } from "../components/IslandStats";
 // Страница «Настройки»: текст песен (размер, опережение подсветки, посдвиг по треку),
 // оформление (размытие фона, анимации), звук, устройство вывода, автозапуск и глобальный
 // хоткей окна, перевод текста, Last.fm, Telegram, поведение окна (трей), кэш и аккаунт.
@@ -134,6 +135,8 @@ export function SettingsPage() {
   return (
     <div className="h-full overflow-y-auto px-6 py-5 flex flex-col gap-4 pb-8">
       <h1 className="text-[22px] font-extrabold tracking-tight shrink-0">Настройки</h1>
+
+      <IslandStats />
 
       <Section title="Текст песен">
         <Row title="Размер шрифта текста" hint="Применяется к панели и полноэкранному тексту">
