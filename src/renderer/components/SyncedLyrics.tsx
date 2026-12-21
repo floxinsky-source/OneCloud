@@ -262,7 +262,9 @@ export function SyncedLyrics({ variant, centered = false }: { variant: Variant; 
           const w = line.words[wi];
           const span = words[wi];
           if (!w) continue;
-          paintWord(span, "done", 0, an); // вся строка сразу, как в Spotify
+          if (t >= w.end) paintWord(span, "done", 0, an);
+          else if (t >= w.start) paintWord(span, "active", (t - w.start) / Math.max(0.001, w.end - w.start), an);
+          else paintWord(span, "future", 0, an);
         }
       }
 
@@ -427,7 +429,9 @@ export function KinoLyrics({ mode }: { mode: "kino" | "minimal" }) {
           const span = words[wi];
           if (!w) continue;
           const an = st.ui.lyricsAnim;
-          paintWord(span, "done", 0, an); // вся строка сразу, как в Spotify
+          if (t >= w.end) paintWord(span, "done", 0, an);
+          else if (t >= w.start) paintWord(span, "active", (t - w.start) / Math.max(0.001, w.end - w.start), an);
+          else paintWord(span, "future", 0, an);
         }
       }
     };
