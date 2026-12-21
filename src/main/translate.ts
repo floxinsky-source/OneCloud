@@ -71,9 +71,9 @@ function saveCacheSoon(data: CacheShape): void {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try {
-      // не даём кэшу разрастаться: храним последние 4000 строк
+      // не даём кэшу разрастаться: храним последние 1500 строк
       const entries = Object.entries(data);
-      const trimmed = entries.length > 4000 ? Object.fromEntries(entries.slice(-4000)) : data;
+      const trimmed = entries.length > 1500 ? Object.fromEntries(entries.slice(-1500)) : data;
       writeJson("translations", trimmed);
     } catch (err) {
       console.log(`[translate] кэш не записан: ${(err as Error).message}`);

@@ -4,6 +4,15 @@ import { api } from "../../api";
 import { mergeHistory } from "../helpers";
 import type { AppStore, LibrarySlice } from "../types";
 
+/**
+ * Лайки, отправленные на сервер, но ещё не подтверждённые им (идёт запрос).
+ * Нужны, чтобы тихая пересинхронизация (syncAccount/loadLikes) не «моргнула»
+ * и не откатила только что поставленный лайк до прихода ответа API.
+ * Сюда попадают только ПОСТАВЛЕННЫЕ лайки: убранный лайк просто дожидается
+ * серверной правды (отсутствие в выдаче = не лайкнут).
+ */
+const pendingLikeIds = new Set<number>();
+
 export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, get) => ({
   profile: null,
   services: [],
@@ -31,12 +40,14 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
       return;
     }
     const liked = Boolean(get().likedIds[track.id]);
-    // оптимистично
+    // оптимистично (в pending — чтобы синхронизация не перебила недошедший запрос)
     if (liked) {
+      pendingLikeIds.delete(track.id);
       const likedIds = { ...get().likedIds };
       delete likedIds[track.id];
       set({ likedIds, likes: get().likes.filter((t) => t.id !== track.id) });
     } else {
+      pendingLikeIds.add(track.id);
       set({ likedIds: { ...get().likedIds, [track.id]: true }, likes: [track, ...get().likes] });
     }
     try {
@@ -51,6 +62,9 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
         set({ likedIds, likes: get().likes.filter((t) => t.id !== track.id) });
       }
       get().toast(`Не удалось ${liked ? "убрать" : "поставить"} лайк: ${(err as Error).message}`, "error");
+    } finally {
+      // запрос закрыт: теперь серверная правда приоритетнее локального оптимизма
+      pendingLikeIds.delete(track.id);
     }
   },
 
@@ -59,10 +73,15 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
     set({ likesLoading: true });
     try {
       const page = await api().getLikes();
+      // серверная правда приоритетнее локального кэша: если лайк поставили/убрали
+      // на другом устройстве — после обновления страница показывает актуальное состояние.
+      // Локально-оптимистичные значения остаются только для незавершённых запросов.
+      const pending: Record<number, true> = {};
+      for (const id of pendingLikeIds) pending[id] = true;
       set({
         likes: page.collection,
         likesNext: page.next,
-        likedIds: { ...Object.fromEntries(page.collection.map((t) => [t.id, true as const])), ...get().likedIds },
+        likedIds: { ...pending, ...Object.fromEntries(page.collection.map((t) => [t.id, true as const])) },
       });
     } catch (err) {
       get().toast(`Не удалось загрузить лайки: ${(err as Error).message}`, "error");
@@ -114,6 +133,48 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
     } finally {
       set({ historyLoading: false, historyAt: Date.now() });
     }
+  },
+
+  syncAccount: async () => {
+    // тихая пересинхронизация: без тостов, с защитой от частых перезапусков
+    if (!get().profile) return;
+    const now = Date.now();
+    const FRESH_MS = 45_000;
+    const jobs: Promise<void>[] = [];
+    if (now - get().likesAt > FRESH_MS && !get().likesLoading) {
+      jobs.push(
+        api()
+          .getLikes()
+          .then((page) => {
+            const pending: Record<number, true> = {};
+            for (const id of pendingLikeIds) pending[id] = true;
+            set({
+              likes: page.collection,
+              likesNext: page.next,
+              likedIds: { ...pending, ...Object.fromEntries(page.collection.map((t) => [t.id, true as const])) },
+              likesAt: Date.now(),
+            });
+          })
+          .catch(() => undefined),
+      );
+    }
+    if (now - get().playlistsAt > FRESH_MS && !get().playlistsLoading) {
+      jobs.push(
+        api()
+          .getPlaylists()
+          .then((list) => set({ playlists: list, playlistsAt: Date.now() }))
+          .catch(() => undefined),
+      );
+    }
+    if (now - get().historyAt > FRESH_MS && !get().historyLoading) {
+      jobs.push(
+        api()
+          .getHistory()
+          .then((server) => set({ history: mergeHistory(get().localHistory, server), historyAt: Date.now() }))
+          .catch(() => undefined),
+      );
+    }
+    await Promise.all(jobs);
   },
 
   // «Войти» везде открывает окно выбора сервиса; сам вход — connectService

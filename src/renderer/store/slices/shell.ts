@@ -158,6 +158,31 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
     set({ shown: true });
     // подключённые сервисы + приветствие с выбором аккаунта при первом запуске
     void get().loadServices();
+
+    // ---- синхронизация аккаунта ----
+    // при возврате в окно тихо подтягиваем лайки/плейлисты/историю: данные
+    // всегда актуальны, даже если лайк поставили с телефона/официального сайта
+    window.addEventListener("focus", () => {
+      const st = get();
+      if (st.profile) void st.syncAccount();
+    });
+    // страховка вечной сессии: если restoreSession при старте вернул null из-за
+    // сетевого сбоя (токен в main сохранён и НЕ удалён) — через 10с пробуем тихо ещё раз
+    if (!get().profile) {
+      setTimeout(() => {
+        void api()
+          .restoreSession()
+          .then((profile) => {
+            if (profile && !get().profile) {
+              set({ profile });
+              void get().syncAccount();
+              get().toast(`Сессия восстановлена: ${profile.username}`, "success");
+            }
+          })
+          .catch(() => undefined);
+      }, 10000);
+    }
+
     try {
       if (!get().profile && !localStorage.getItem("oc-welcome-done")) set({ accountsOpen: true, accountsWelcome: true });
     } catch {

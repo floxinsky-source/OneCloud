@@ -200,6 +200,9 @@ export interface LibrarySlice {
   loadMoreLikes: () => Promise<void>;
   loadPlaylists: () => Promise<void>;
   loadHistory: () => Promise<void>;
+  /** Тихая пересинхронизация аккаунта (фокус окна/возврат из свёрнутого состояния):
+   *  без тостов об ошибках, лайки/плейлисты/история подтягиваются с сервера. */
+  syncAccount: () => Promise<void>;
   /** «Войти» везде открывает окно выбора сервиса */
   doLogin: () => Promise<void>;
   doLogout: () => Promise<void>;

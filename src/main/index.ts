@@ -85,6 +85,10 @@ if (!gotLock) {
 }
 
 async function bootstrap(): Promise<void> {
+  // секреты интеграций (Last.fm sessionKey, Telegram botToken) — до IPC:
+  // миграция legacy-plaintext в safeStorage и прогрев кэша в памяти
+  await lastfm.initIntegrations();
+
   // обработчики IPC регистрируем до создания окон, чтобы renderer не обратился раньше времени
   registerIpc();
 
@@ -225,6 +229,8 @@ function applyStartupSettings(): void {
 
 type MetaMap = Record<string, TrackMeta>;
 const EMPTY_META: TrackMeta = { tags: [], rating: 0, note: "", at: 0 };
+/** максимум записей локальных метаданных треков (старые вытесняются) */
+const META_LIMIT = 1500;
 
 function readTrackMeta(ids?: number[]): MetaMap {
   const all = readJson<MetaMap>("trackMeta", {});
@@ -247,6 +253,14 @@ function writeTrackMeta(trackId: number, patch: Partial<TrackMeta>): TrackMeta {
     at: Date.now(),
   };
   all[String(trackId)] = next;
+  // лимит размера: без него файл рос бесконечно и вместе с ним — память/время чтения.
+  // Старые записи (по времени правки) вытесняются первыми.
+  const keys = Object.keys(all);
+  if (keys.length > META_LIMIT) {
+    for (const k of keys.sort((a, b) => (all[a]?.at ?? 0) - (all[b]?.at ?? 0)).slice(0, keys.length - META_LIMIT)) {
+      delete all[k];
+    }
+  }
   writeJson("trackMeta", all);
   return next;
 }

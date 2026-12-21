@@ -100,7 +100,7 @@ export function NavBar() {
   const [loginBusy, setLoginBusy] = useState(false);
 
   return (
-    <nav className="relative z-40 shrink-0 h-11 flex items-center gap-2 px-3 bg-[#050505]/55 border-b border-white/[0.05]">
+    <nav className="liquid liquid-deep relative z-40 shrink-0 h-11 flex items-center gap-2 px-3 border-b border-white/[0.06]">
       {/* назад / вперёд */}
       <div className="flex items-center gap-0.5 mr-1">
         <motion.button

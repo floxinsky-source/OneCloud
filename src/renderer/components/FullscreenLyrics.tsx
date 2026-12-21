@@ -25,8 +25,6 @@ export function FullscreenLyrics() {
   const palette = useApp((s) => s.palette);
   const playing = useApp((s) => s.playing);
   const buffering = useApp((s) => s.buffering);
-  const position = useApp((s) => s.position);
-  const duration = useApp((s) => s.duration);
   const mode = useApp((s) => s.ui.lyricsMode);
   const openCustom = useApp((s) => s.openCustomModal);
   const openTapSync = useApp((s) => s.openTapSync);
@@ -48,8 +46,6 @@ export function FullscreenLyrics() {
   const [mediaOn, setMediaOn] = useState(true);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-
-  const dur = duration || (current ? current.duration / 1000 : 0);
 
   // автоскрытие управления: 3с без движения мыши; при паузе не скрываем
   useEffect(() => {
@@ -361,20 +357,30 @@ export function FullscreenLyrics() {
             </div>
 
             <div className="flex-1 flex items-center gap-3">
-              <span className="text-[11px] text-white/50 w-10 text-right tabular-nums">
-                {formatTime(position)}
-              </span>
-              <ProgressBar
-                position={position}
-                duration={dur}
-                onSeek={(t) => store().seek(t)}
-                className="flex-1"
-              />
-              <span className="text-[11px] text-white/50 w-10 tabular-nums">{formatTime(dur)}</span>
+              <FsProgressRow />
             </div>
           </motion.div>
         )}
       </AnimatePresence>
     </motion.div>
+  );
+}
+
+/**
+ * Листовой блок прогресса полноэкранного режима: единственный подписчик на позицию
+ * (обновляется ~4 раза/с). Весь полноэкранный слой (обложка, пятна фона, текст)
+ * больше не перерисовывается на каждый тик timeupdate — меньше CPU/GPU.
+ */
+function FsProgressRow() {
+  const position = useApp((s) => s.position);
+  const duration = useApp((s) => s.duration);
+  const current = useApp((s) => s.current);
+  const dur = duration || (current ? current.duration / 1000 : 0);
+  return (
+    <>
+      <span className="text-[11px] text-white/50 w-10 text-right tabular-nums">{formatTime(position)}</span>
+      <ProgressBar position={position} duration={dur} onSeek={(t) => useApp.getState().seek(t)} className="flex-1" />
+      <span className="text-[11px] text-white/50 w-10 tabular-nums">{formatTime(dur)}</span>
+    </>
   );
 }

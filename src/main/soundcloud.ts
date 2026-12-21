@@ -97,14 +97,33 @@ async function parseResponse(res: Response, label: string): Promise<any> {
   }
 }
 
+/**
+ * Курсоры/next_href приходят из рендера и подставляются в запросы с OAuth-токеном.
+ * Принимаем только относительные пути и абсолютные URL с хостом api-v2.soundcloud.com:
+ * токен не должен уезжать на сторонний домен даже при скомпрометированном рендере.
+ */
+function guardApiUrl(url: string): string {
+  if (!url.startsWith("http")) return url;
+  try {
+    const u = new URL(url);
+    if (/(^|\.)soundcloud\.com$/i.test(u.hostname) && u.protocol === "https:") return u.toString();
+  } catch {
+    // некорректный URL — упадём ниже
+  }
+  throw new Error("Недопустимый адрес запроса SoundCloud API");
+}
+
 /** Запрос с OAuth-токеном (пользовательские данные api-v2). */
 async function authedFetch(pathOrUrl: string, init?: { method?: string; body?: unknown }): Promise<any> {
   const token = await readToken();
   if (!token) throw new AuthError();
   const clientId = await ensureClientId();
-  let url = pathOrUrl.startsWith("http")
-    ? pathOrUrl
-    : `https://api-v2.soundcloud.com/${pathOrUrl.replace(/^\//, "")}`;
+  const url0 = guardApiUrl(
+    pathOrUrl.startsWith("http")
+      ? pathOrUrl
+      : `https://api-v2.soundcloud.com/${pathOrUrl.replace(/^\//, "")}`,
+  );
+  let url = url0;
   if (!url.includes("client_id=")) {
     url += (url.includes("?") ? "&" : "?") + `client_id=${clientId}`;
   }
@@ -120,9 +139,11 @@ async function authedFetch(pathOrUrl: string, init?: { method?: string; body?: u
 /** Публичный запрос без токена; принимает и относительный путь api-v2. */
 async function publicFetch(urlOrPath: string): Promise<any> {
   const clientId = await ensureClientId();
-  const base = urlOrPath.startsWith("http")
-    ? urlOrPath
-    : `https://api-v2.soundcloud.com/${urlOrPath.replace(/^\//, "")}`;
+  const base = guardApiUrl(
+    urlOrPath.startsWith("http")
+      ? urlOrPath
+      : `https://api-v2.soundcloud.com/${urlOrPath.replace(/^\//, "")}`,
+  );
   const full = base.includes("client_id=") ? base : base + (base.includes("?") ? "&" : "?") + `client_id=${clientId}`;
   const res = await fetch(full, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
   return parseResponse(res, full.split("?")[0]);
@@ -233,7 +254,7 @@ const HYDRATE_CHUNK = 50;
 /** сессионный кэш полных треков: повторные запросы плейлистов (автообновление)
  * и гидрация очереди не должны снова гонять /tracks?ids=… по сети */
 const HYDRATE_CACHE = new Map<number, ScTrack>();
-const HYDRATE_CACHE_MAX = 4000;
+const HYDRATE_CACHE_MAX = 1200;
 
 /**
  * Признак частичного трека: SoundCloud в плейлистах (особенно me/playlists) отдаёт
@@ -335,7 +356,9 @@ export async function search(query: string, type: SearchType): Promise<SearchRes
 
 /** Следующая страница поиска по next_href; тип определяется по пути URL. */
 export async function searchNext(next: string): Promise<SearchResult> {
-  const url = next.startsWith("http") ? next : `https://api-v2.soundcloud.com/${next.replace(/^\//, "")}`;
+  const url = guardApiUrl(
+    next.startsWith("http") ? next : `https://api-v2.soundcloud.com/${next.replace(/^\//, "")}`,
+  );
   const data = await publicFetch(url);
   const collection = data?.collection ?? [];
   const last = url.split("?")[0].split("/").pop() ?? "";

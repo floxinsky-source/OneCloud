@@ -149,8 +149,6 @@ export function notifyLastfm(track: ScTrack): void {
 export function notifyTelegram(track: ScTrack): void {
   const st = app().getState();
   if (!st.ui.telegramAuto) return;
-  const lyrics = st.lyrics;
-  const quote = lyrics && lyrics.kind !== "none" && lyrics.lines.length ? (lyrics.lines.find((l) => l.text)?.text ?? "") : "";
   const send = (imageDataUrl: string | null) =>
     void api()
       .telegramSend(
@@ -166,11 +164,33 @@ export function notifyTelegram(track: ScTrack): void {
         if (!res.ok) st.toast(`Telegram: ${res.error ?? "не отправлено"}`, "error");
       })
       .catch(() => undefined);
-  // карточка строится в фоне; при неудаче main отправит обложку по URL
-  void import("../lib/quoteCard")
-    .then(({ makeQuoteCard }) => makeQuoteCard(track, quote, st.palette))
-    .then((card) => send(card))
-    .catch(() => send(null));
+  const quote = (lyrics: LyricsResult | null): string =>
+    lyrics && lyrics.kind !== "none" && lyrics.lines.length ? (lyrics.lines.find((l) => l.text)?.text ?? "") : "";
+  const buildAndSend = (q: string): void => {
+    void import("../lib/quoteCard")
+      .then(({ makeQuoteCard }) => makeQuoteCard(track, q, app().getState().palette))
+      .then((card) => send(card))
+      .catch(() => send(null));
+  };
+  // switchTo обнуляет lyrics ДО запроса текста, поэтому на момент смены трека
+  // цитаты ещё нет. Ждём загрузку текста до 15с: карточка уйдёт с цитатой;
+  // если текст не нашёлся — отправляем без неё (не блокируя «Сейчас слушаю»).
+  const startedAt = Date.now();
+  const trySend = (): void => {
+    const cur = app().getState();
+    if (cur.current?.id !== track.id) return; // трек уже сменился — не спамим
+    const q = quote(cur.lyrics);
+    if (q) {
+      buildAndSend(q);
+      return;
+    }
+    if (cur.lyricsLoading && Date.now() - startedAt < 15000) {
+      setTimeout(trySend, 1200);
+      return;
+    }
+    buildAndSend("");
+  };
+  trySend();
 }
 
 /** Палитра + свечение для играющего трека. known — уже готовая палитра (смена режима цветов). */

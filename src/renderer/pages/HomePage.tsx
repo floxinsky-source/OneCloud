@@ -64,11 +64,7 @@ function NowHero() {
   const current = useApp((s) => s.current);
   const playing = useApp((s) => s.playing);
   const buffering = useApp((s) => s.buffering);
-  const position = useApp((s) => s.position);
-  const duration = useApp((s) => s.duration);
   if (!current) return null;
-  const dur = duration || (current ? current.duration / 1000 : 0);
-  const pct = dur > 0 ? Math.min(100, (Math.min(position, dur) / dur) * 100) : 0;
 
   return (
     <motion.div
@@ -127,12 +123,25 @@ function NowHero() {
 
       <ChevronRightIcon size={18} className="text-white/35 group-hover:text-white/80 transition shrink-0" />
 
-      {/* тонкая линия прогресса по нижней грани карточки */}
-      <span
-        className="absolute left-0 bottom-0 h-[2.5px] rounded-r-full bg-[rgb(var(--oc-accent-rgb,225,6,19))] transition-[width] duration-300 ease-linear"
-        style={{ width: `${pct}%`, boxShadow: "0 0 8px rgba(var(--oc-accent-rgb, 225, 6, 19),0.6)" }}
-      />
+      {/* тонкая линия прогресса по нижней грани карточки (листовой компонент:
+          обновляется сам, карточка целиком не перерисовывается 4 раза/с) */}
+      <HeroProgressLine />
     </motion.div>
+  );
+}
+
+/** Листовая линия прогресса — единственный в карточке подписчик на позицию. */
+function HeroProgressLine() {
+  const position = useApp((s) => s.position);
+  const duration = useApp((s) => s.duration);
+  const current = useApp((s) => s.current);
+  const dur = duration || (current ? current.duration / 1000 : 0);
+  const pct = dur > 0 ? Math.min(100, (Math.min(position, dur) / dur) * 100) : 0;
+  return (
+    <span
+      className="absolute left-0 bottom-0 h-[2.5px] rounded-r-full bg-[rgb(var(--oc-accent-rgb,225,6,19))] transition-[width] duration-300 ease-linear"
+      style={{ width: `${pct}%`, boxShadow: "0 0 8px rgba(var(--oc-accent-rgb, 225, 6, 19),0.6)" }}
+    />
   );
 }
 

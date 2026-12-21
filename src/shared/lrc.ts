@@ -155,7 +155,6 @@ export function polishTimings(lines: LyricsLine[], durationSec: number): LyricsL
         w.end = first + (w.end - first) * k;
       }
     }
-    console.log(`[lyrics] тайминги отмасштабированы k=${k.toFixed(3)} (дрейф ${drift.toFixed(1)}с)`);
   }
   if (out[0].time < 1.2 && dur > 40) out[0].time = 1.2;
   return out;

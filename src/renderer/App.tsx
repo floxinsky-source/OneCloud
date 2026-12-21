@@ -4,12 +4,11 @@
 // Горячие клавиши: пробел — плей/пауза, ←/→ — ±5с, Ctrl+←/→ — пред/след,
 // L — лайк, F — полноэкранный текст, Esc — выход.
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { api } from "./api";
 import { AccountsModal } from "./components/AccountsModal";
 import { Background } from "./components/Background";
 import { CustomLyricsModal } from "./components/CustomLyricsModal";
-import { FullscreenLyrics } from "./components/FullscreenLyrics";
 import { LyricsPickerModal } from "./components/LyricsPickerModal";
 import { NavBar } from "./components/NavBar";
 import { QueuePanel } from "./components/QueuePanel";
@@ -19,20 +18,31 @@ import { TrackContextMenu } from "./components/TrackContextMenu";
 import { TrackMetaModal } from "./components/TrackMetaModal";
 import { TitleBar } from "./components/TitleBar";
 import { Toaster } from "./components/Toaster";
-import { HistoryPage, LikesPage, PlaylistsPage } from "./pages/LibraryPages";
-import { LocalPlaylistsPage } from "./pages/LocalPlaylistsPage";
-import { ArtistPage } from "./pages/ArtistPage";
-import { ChartsPage, FeedPage } from "./pages/DiscoverPages";
 import { HomePage } from "./pages/HomePage";
-import { NowPlayingPage } from "./pages/NowPlayingPage";
-import { PlaylistPage } from "./pages/PlaylistPage";
-import { SearchPage } from "./pages/SearchPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { TrackPage } from "./pages/TrackPage";
 import { PAGE_ORDER, useApp, type Page } from "./store";
 import { rgbTripleOf } from "./lib/palette";
 
 const PAGE_SPRING = { type: "spring" as const, stiffness: 250, damping: 28, mass: 0.9 };
+
+/*
+ * Код-сплиттинг: каждая страница — отдельный чанк, который парсится при первом
+ * заходе, а не всё сразу при старте. Меньше JS распарсено в памяти = меньше
+ * ОЗУ и быстрее запуск. HomePage — статически (первый экран), остальные
+ * тихо докачиваются в фоне в простое (preload ниже) — навигация не «ждёт».
+ */
+const FeedPage = lazy(() => import("./pages/DiscoverPages").then((m) => ({ default: m.FeedPage })));
+const ChartsPage = lazy(() => import("./pages/DiscoverPages").then((m) => ({ default: m.ChartsPage })));
+const LikesPage = lazy(() => import("./pages/LibraryPages").then((m) => ({ default: m.LikesPage })));
+const PlaylistsPage = lazy(() => import("./pages/LibraryPages").then((m) => ({ default: m.PlaylistsPage })));
+const HistoryPage = lazy(() => import("./pages/LibraryPages").then((m) => ({ default: m.HistoryPage })));
+const LocalPlaylistsPage = lazy(() => import("./pages/LocalPlaylistsPage").then((m) => ({ default: m.LocalPlaylistsPage })));
+const ArtistPage = lazy(() => import("./pages/ArtistPage").then((m) => ({ default: m.ArtistPage })));
+const NowPlayingPage = lazy(() => import("./pages/NowPlayingPage").then((m) => ({ default: m.NowPlayingPage })));
+const PlaylistPage = lazy(() => import("./pages/PlaylistPage").then((m) => ({ default: m.PlaylistPage })));
+const SearchPage = lazy(() => import("./pages/SearchPage").then((m) => ({ default: m.SearchPage })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const TrackPage = lazy(() => import("./pages/TrackPage").then((m) => ({ default: m.TrackPage })));
+const FullscreenLyrics = lazy(() => import("./components/FullscreenLyrics").then((m) => ({ default: m.FullscreenLyrics })));
 
 export function App() {
   const page = useApp((s) => s.page);
@@ -43,6 +53,25 @@ export function App() {
   // инициализация стора: настройки, сессия, заставка (splashStatus/splashDone внутри init)
   useEffect(() => {
     void useApp.getState().init();
+  }, []);
+
+  // через 2.5с после старта тихо докачиваем чанки страниц в фоне (по одному,
+  // без пика CPU): навигация потом мгновенная, а старт всё равно лёгкий
+  useEffect(() => {
+    const chunks = [
+      import("./pages/NowPlayingPage"),
+      import("./pages/SearchPage"),
+      import("./pages/DiscoverPages"),
+      import("./pages/LibraryPages"),
+      import("./pages/LocalPlaylistsPage"),
+      import("./pages/SettingsPage"),
+      import("./pages/PlaylistPage"),
+      import("./pages/ArtistPage"),
+      import("./pages/TrackPage"),
+      import("./components/FullscreenLyrics"),
+    ];
+    const timers = chunks.map((p, i) => window.setTimeout(() => void p.catch(() => undefined), i * 220));
+    return () => timers.forEach((t) => window.clearTimeout(t));
   }, []);
 
   // автообновление: когда обновление скачалось — тихий тост с подсказкой
@@ -78,6 +107,9 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // автоповтор ОС отключаем: удержание Space/стрелок не должно «строчить»
+      // плей/паузу и перемотку (раньше каждый повтор вызывал действие заново)
+      if (e.repeat) return;
       const st = useApp.getState();
       const target = e.target as HTMLElement | null;
       const typing = Boolean(
@@ -310,7 +342,7 @@ function PageTransition({
         exit={{ opacity: 0, x: -dir * 26, filter: "blur(10px)" }}
         transition={PAGE_SPRING}
       >
-        {children}
+        <Suspense fallback={<div className="absolute inset-0" />}>{children}</Suspense>
       </motion.div>
     </AnimatePresence>
   );

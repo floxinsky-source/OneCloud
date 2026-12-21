@@ -6,23 +6,66 @@
 import { app, shell } from "electron";
 import crypto from "node:crypto";
 import { readJson, writeJson } from "./store";
+import { clearSecret, readSecret, writeSecret } from "./secrets";
 import type { LastfmStatus, ScrobblePayload } from "../shared/types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const API_URL = "https://ws.audioscrobbler.com/2.0/";
 
+/** Не-секретные поля остаются в integrations.json. Секреты (sessionKey,
+ *  botToken) живут в шифрованном secrets.json (safeStorage/DPAPI) и держатся
+ *  в памяти — синхронные читатели (статус в настройках, скробблинг) не ломаются. */
 interface IntegrationsStore {
   lastfm?: {
-    apiKey: string;
-    apiSecret: string;
-    sessionKey: string;
-    username: string;
+    apiKey?: string;
+    apiSecret?: string;
+    /** legacy: до v1.5.0 хранился plaintext — при первом запуске переносится в secrets */
+    sessionKey?: string;
+    username?: string;
   };
   telegram?: {
-    botToken: string;
-    chatId: string;
+    /** legacy: до v1.5.0 хранился plaintext — при первом запуске переносится в secrets */
+    botToken?: string;
+    chatId?: string;
   };
+}
+
+let sessionKey = "";
+let botToken = "";
+let secretsInit: Promise<void> | null = null;
+
+/**
+ * Единая точка инициализации секретов интеграций: переносит legacy-plaintext из
+ * integrations.json в шифрованный secrets.json и греет кэш в памяти.
+ * Вызывается один раз в bootstrap() до регистрации IPC.
+ */
+export function initIntegrations(): Promise<void> {
+  if (!secretsInit) {
+    secretsInit = (async () => {
+      try {
+        const store = readStore();
+        const legacyLf = store.lastfm?.sessionKey;
+        if (legacyLf) {
+          await writeSecret("lastfm.sessionKey", legacyLf);
+          const lf = store.lastfm;
+          updateStore({
+            lastfm: { apiKey: lf?.apiKey ?? "", apiSecret: lf?.apiSecret ?? "", username: lf?.username ?? "" },
+          });
+        }
+        const legacyTg = store.telegram?.botToken;
+        if (legacyTg) {
+          await writeSecret("telegram.botToken", legacyTg);
+          updateStore({ telegram: { chatId: store.telegram?.chatId ?? "" } });
+        }
+        sessionKey = (await readSecret("lastfm.sessionKey")) ?? "";
+        botToken = (await readSecret("telegram.botToken")) ?? "";
+      } catch (err) {
+        console.log(`[integrations] секреты недоступны, скробблинг/Telegram могут не работать: ${(err as Error).message}`);
+      }
+    })();
+  }
+  return secretsInit;
 }
 
 function readStore(): IntegrationsStore {
@@ -34,12 +77,16 @@ function updateStore(patch: Partial<IntegrationsStore>): void {
 }
 
 export function readTelegramConfig(): { botToken: string; chatId: string } {
-  const t = readStore().telegram;
-  return { botToken: t?.botToken ?? "", chatId: t?.chatId ?? "" };
+  return { botToken, chatId: readStore().telegram?.chatId ?? "" };
 }
 
-export function saveTelegramConfig(botToken: string, chatId: string): void {
-  updateStore({ telegram: { botToken: botToken.trim(), chatId: chatId.trim() } });
+export async function saveTelegramConfig(botTokenValue: string, chatId: string): Promise<void> {
+  const trimmed = botTokenValue.trim();
+  if (trimmed) {
+    await writeSecret("telegram.botToken", trimmed);
+    botToken = trimmed;
+  }
+  updateStore({ telegram: { chatId: chatId.trim() } });
 }
 
 // ---------- ключи и сессия ----------
@@ -48,7 +95,7 @@ export function lastfmStatus(): LastfmStatus {
   const lf = readStore().lastfm;
   const hasKeys = Boolean(lf?.apiKey && lf?.apiSecret);
   return {
-    connected: Boolean(lf?.sessionKey && hasKeys),
+    connected: Boolean(sessionKey && hasKeys),
     username: lf?.username || null,
     hasKeys,
   };
@@ -66,9 +113,11 @@ export function saveKeys(apiKey: string, apiSecret: string): void {
   });
 }
 
-export function disconnect(): LastfmStatus {
+export async function disconnect(): Promise<LastfmStatus> {
+  await clearSecret("lastfm.sessionKey");
+  sessionKey = "";
   const lf = readStore().lastfm;
-  if (lf) updateStore({ lastfm: { apiKey: lf.apiKey, apiSecret: lf.apiSecret, sessionKey: "", username: "" } });
+  if (lf) updateStore({ lastfm: { apiKey: lf.apiKey ?? "", apiSecret: lf.apiSecret ?? "", username: "" } });
   return lastfmStatus();
 }
 
@@ -167,8 +216,11 @@ async function exchangeSession(): Promise<void> {
     const data = await postForm(params);
     const session = data?.session;
     if (session?.key) {
+      // sessionKey — самое ценное: только в шифрованное хранилище
+      await writeSecret("lastfm.sessionKey", session.key);
+      sessionKey = session.key;
       updateStore({
-        lastfm: { apiKey: lf.apiKey, apiSecret: lf.apiSecret, sessionKey: session.key, username: session.name ?? "" },
+        lastfm: { apiKey: lf.apiKey ?? "", apiSecret: lf.apiSecret ?? "", username: session.name ?? "" },
       });
       console.log(`[lastfm] сессия открыта: ${session.name}`);
     }
@@ -179,14 +231,15 @@ async function exchangeSession(): Promise<void> {
 
 /** Now playing — обновляем сразу при старте трека. Ошибки молча логируем. */
 export async function nowPlaying(payload: ScrobblePayload): Promise<void> {
+  await initIntegrations();
   const lf = readStore().lastfm;
-  if (!lf?.sessionKey) return;
+  if (!sessionKey || !lf?.apiKey || !lf?.apiSecret) return;
   const params: Record<string, string> = {
     api_key: lf.apiKey,
     artist: payload.artist,
     track: payload.track,
     method: "track.updateNowPlaying",
-    sk: lf.sessionKey,
+    sk: sessionKey,
   };
   if (payload.album) params.album = payload.album;
   if (payload.durationSec && payload.durationSec > 5) params.duration = String(Math.round(payload.durationSec));
@@ -201,14 +254,15 @@ export async function nowPlaying(payload: ScrobblePayload): Promise<void> {
 
 /** Скроббл — после половины трека / 4 минут (правило Last.fm). */
 export async function scrobble(payload: ScrobblePayload): Promise<void> {
+  await initIntegrations();
   const lf = readStore().lastfm;
-  if (!lf?.sessionKey) return;
+  if (!sessionKey || !lf?.apiKey || !lf?.apiSecret) return;
   const params: Record<string, string> = {
     api_key: lf.apiKey,
     artist: payload.artist,
     track: payload.track,
     method: "track.scrobble",
-    sk: lf.sessionKey,
+    sk: sessionKey,
     timestamp: String(payload.startedAt ?? Math.floor(Date.now() / 1000)),
   };
   if (payload.album) params.album = payload.album;

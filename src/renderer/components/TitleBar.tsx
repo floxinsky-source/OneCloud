@@ -42,11 +42,11 @@ export function TitleBar() {
   }, []);
 
   return (
-    <header className="drag relative z-40 h-12 shrink-0 flex items-center gap-3 px-4 bg-[#050505]/70 backdrop-blur-xl border-b border-white/[0.06]">
+    <header className="drag liquid liquid-deep relative z-40 h-12 shrink-0 flex items-center gap-3 px-4 border-b border-white/[0.08]">
       {/* логотип */}
       <button className="flex items-center gap-2.5 no-drag" onClick={() => setPage("home")}>
         <StarLogo size={24} />
-        <span className="font-extrabold text-[15px] tracking-wide text-white">
+        <span className="font-extrabold text-[15px] tracking-wide text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.4)]">
           OneCloud <span className="text-[rgb(var(--oc-accent-rgb,225,6,19))] font-semibold">music</span>
         </span>
       </button>

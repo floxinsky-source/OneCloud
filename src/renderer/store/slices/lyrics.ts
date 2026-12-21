@@ -24,6 +24,8 @@ export const lyricsSlice: StateCreator<AppStore, [], [], LyricsSlice> = (set, ge
     set({ lyrics: null, lyricsLoading: true, lyricsOffset: get().lyricOffsets[String(track.id)] ?? 0 });
     try {
       // страховочный таймаут: даже при зависших запросах спиннер не будет крутиться вечно
+      // (таймер обязательно снимается — раньше оставался «висеть» на каждое открытие текста)
+      let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
       const result = await Promise.race([
         api().getLyrics({
           trackId: track.id,
@@ -32,8 +34,12 @@ export const lyricsSlice: StateCreator<AppStore, [], [], LyricsSlice> = (set, ge
           durationMs: track.duration,
           force,
         }),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 25000)),
-      ]);
+        new Promise<never>((_, reject) => {
+          timeoutTimer = setTimeout(() => reject(new Error("timeout")), 25000);
+        }),
+      ]).finally(() => {
+        if (timeoutTimer) clearTimeout(timeoutTimer);
+      });
       // sanitize: кривой объект из кэша больше не доберётся до рендера
       if (lastLyricsTrackId === track.id) {
         set({ lyrics: sanitizeLyrics(result), lyricsLoading: false });

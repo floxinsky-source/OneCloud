@@ -25,7 +25,7 @@ export function QueuePanel() {
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: 380, opacity: 0 }}
           transition={{ type: "spring", stiffness: 320, damping: 34 }}
-          className="fixed top-12 right-0 bottom-0 w-[350px] z-30 flex flex-col bg-[#070708]/85 backdrop-blur-2xl border-l border-white/[0.08]"
+          className="liquid fixed top-12 right-0 bottom-0 w-[350px] z-30 flex flex-col border-l border-white/[0.08]"
         >
           <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.06] shrink-0">
             <div className="flex items-center gap-2.5">

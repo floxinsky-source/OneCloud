@@ -56,12 +56,29 @@ function CtrlButton({
   );
 }
 
+/**
+ * Листовой блок прогресса: единственный подписчик на позицию воспроизведения
+ * (обновляется ~4 раза/с через timeupdate). Сама PlayerCard больше не
+ * перерисовывается на каждый тик — экономим CPU/GPU и батарею.
+ */
+function ProgressRow() {
+  const position = useApp((s) => s.position);
+  const duration = useApp((s) => s.duration);
+  const current = useApp((s) => s.current);
+  const dur = duration || (current ? current.duration / 1000 : 0);
+  return (
+    <div className="flex items-center gap-3">
+      <span className="text-[11px] text-white/50 w-10 text-right tabular-nums">{formatTime(position)}</span>
+      <ProgressBar position={position} duration={dur} onSeek={(t) => useApp.getState().seek(t)} className="flex-1" />
+      <span className="text-[11px] text-white/50 w-10 tabular-nums">{formatTime(dur)}</span>
+    </div>
+  );
+}
+
 export function PlayerCard() {
   const current = useApp((s) => s.current);
   const playing = useApp((s) => s.playing);
   const buffering = useApp((s) => s.buffering);
-  const position = useApp((s) => s.position);
-  const duration = useApp((s) => s.duration);
   const volume = useApp((s) => s.volume);
   const muted = useApp((s) => s.muted);
   const shuffle = useApp((s) => s.shuffle);
@@ -69,14 +86,13 @@ export function PlayerCard() {
   const fullscreen = useApp((s) => s.fullscreen);
   const queueOpen = useApp((s) => s.queueOpen);
   const store = useApp.getState;
-  const dur = duration || (current ? current.duration / 1000 : 0);
 
   if (!current) return null;
 
   return (
     <div className="w-[360px] xl:w-[420px] shrink-0 h-full min-h-0 flex flex-col gap-4">
       {/* обложка — строго квадратная, масштабируется от окна (квадрат = min(ширина колонки, высота)) */}
-      <div className="relative flex-1 min-h-[180px] rounded-3xl overflow-hidden glass glow-ring flex items-center justify-center p-2 [container-type:size]">
+      <div className="relative flex-1 min-h-[180px] rounded-3xl overflow-hidden glass liquid glow-ring flex items-center justify-center p-2 [container-type:size]">
         <Cover
           url={current.artwork_url}
           id={current.id}
@@ -87,7 +103,7 @@ export function PlayerCard() {
         {/* мягкая тень снизу — глубина и читаемость */}
         <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/50 via-black/15 to-transparent pointer-events-none" />
         {playing && (
-          <div className="absolute left-4 bottom-4 flex items-center gap-2.5 glass px-3.5 py-1.5 rounded-full text-[12px] font-bold">
+          <div className="absolute left-4 bottom-4 flex items-center gap-2.5 glass glass-blur liquid px-3.5 py-1.5 rounded-full text-[12px] font-bold">
             <Equalizer playing bars={3} />
             Сейчас играет
           </div>
@@ -95,7 +111,7 @@ export function PlayerCard() {
       </div>
 
       {/* название, статистика, прогресс, управление, громкость */}
-      <div className="glass p-5 flex flex-col gap-3.5 shrink-0">
+      <div className="glass liquid p-5 flex flex-col gap-3.5 shrink-0">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="font-extrabold text-[17px] leading-snug truncate" title={current.title}>
@@ -125,11 +141,7 @@ export function PlayerCard() {
         </div>
 
         {/* прогресс: утолщается при hover, подсказка времени, drag-перемотка */}
-        <div className="flex items-center gap-3">
-          <span className="text-[11px] text-white/50 w-10 text-right tabular-nums">{formatTime(position)}</span>
-          <ProgressBar position={position} duration={dur} onSeek={(t) => store().seek(t)} className="flex-1" />
-          <span className="text-[11px] text-white/50 w-10 tabular-nums">{formatTime(dur)}</span>
-        </div>
+        <ProgressRow />
 
         {/* управление */}
         <div className="flex items-center justify-between">

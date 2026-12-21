@@ -33,8 +33,8 @@ export { estimateSynced, parseLrc, plainToLines, polishTimings };
 
 const LRCLIB_GET = "https://lrclib.net/api/get";
 const LRCLIB_SEARCH = "https://lrclib.net/api/search";
-const USER_AGENT = "OneCloudMusicDesktop/1.2 (SoundCloud client with synced lyrics)";
-const MAX_CACHE = 600;
+const USER_AGENT = "OneCloudMusicDesktop/1.4 (SoundCloud client with synced lyrics)";
+const MAX_CACHE = 300;
 /** таймаут одного HTTP-запроса к LRCLIB */
 const FETCH_TIMEOUT_MS = 6000;
 /** кэш найденных текстов */
@@ -382,8 +382,21 @@ function pickFrom(result: LyricsResult): StoredPick {
 
 // ---------- публичное API ----------
 
+/** Дедупликация параллельных запросов одного трека: switchTo и предзагрузка могли
+ *  одновременно стрелять одним и тем же getLyrics — до 18 LRCLIB-запросов * 2. */
+const lyricsInflight = new Map<string, Promise<LyricsResult>>();
+
 /** Основной запрос текстов: кастомные -> выбор пользователя -> кэш (негативный тоже) -> LRCLIB. */
 export async function getLyrics(req: LyricsRequest): Promise<LyricsResult> {
+  const inflightKey = `${req.trackId}|${req.force ? 1 : 0}`;
+  const running = lyricsInflight.get(inflightKey);
+  if (running) return running;
+  const job = getLyricsUncached(req).finally(() => lyricsInflight.delete(inflightKey));
+  lyricsInflight.set(inflightKey, job);
+  return job;
+}
+
+async function getLyricsUncached(req: LyricsRequest): Promise<LyricsResult> {
   const custom = readJson<Record<string, { text: string; title?: string; artist?: string }>>("customLyrics", {});
   const mine = custom[req.trackId];
   if (mine) return customToResult(mine.text, mine.title, mine.artist);

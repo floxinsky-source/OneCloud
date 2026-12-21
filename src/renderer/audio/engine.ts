@@ -2,7 +2,7 @@
 // для эффектов (slowed + reverb / nightcore: скорость, питч-ворклет, реверб) и
 // анализатор для визуализатора. CORS-clean медиа обеспечен заголовками из main
 // (session.webRequest.onHeadersReceived -> sndcdn.com + Access-Control-Allow-Origin).
-import Hls from "hls.js";
+import type Hls from "hls.js";
 import { api } from "../api";
 import type { FxSettings, ScTrack, StreamInfo } from "../../shared/types";
 
@@ -31,7 +31,7 @@ export interface AudioAnalysis {
 
 const MAX_FAIL_STREAK = 5;
 /** сколько предзагруженных потоков держать в памяти */
-const MAX_PREFETCH = 3;
+const MAX_PREFETCH = 2;
 /** типичная задержка питч-ворклета: окно перекрестного затухания читается с задержкой grain/2 сэмплов */
 const PITCH_DELAY_SAMPLES = 2048;
 
@@ -114,6 +114,9 @@ function makeImpulse(ctx: AudioContext, seconds: number, decay: number): AudioBu
 class Engine {
   readonly audio: HTMLAudioElement;
   private hls: Hls | null = null;
+  /** Конструктор hls.js догружается лениво (dynamic import): ~400 КБ не парсятся
+   *  при старте приложения — только перед первым HLS-треком. */
+  private hlsCtor: (typeof Hls & { isSupported: () => boolean }) | null = null;
   private playToken = 0;
   private handlers: EngineHandlers | null = null;
   private failStreak = 0;
@@ -179,6 +182,10 @@ class Engine {
     this.audio.addEventListener("ended", () => this.handlers?.onEnded());
     this.audio.addEventListener("error", () => {
       if (!this.currentId) return;
+      // счётчик подряд идущих ошибок: canAutoNext() в handleEnd останавливает
+      // бесконечный перескок по сломанной очереди (раньше инкремента не было —
+      // защита «слишком много ошибок» никогда не срабатывала)
+      this.failStreak++;
       const err = this.audio.error;
       const message = err ? `Ошибка воспроизведения (код ${err.code})` : "Ошибка воспроизведения";
       this.handlers?.onError(message);
@@ -256,23 +263,50 @@ class Engine {
     }
   }
 
-  /** Подключает поток (progressive mp3 или HLS) к audio-элементу. */
+  /** Подключает поток (progressive mp3 или HLS) к audio-элементу.
+   *  Буферы ужаты против 30с/60МБ по умолчанию: слушаем музыку, а не закачиваем
+   *  её впрок — декодированное аудио в буфере это прямой расход ОЗУ плеера. */
   private attach(info: StreamInfo, token: number): void {
-    if (info.protocol === "hls" && Hls.isSupported()) {
-      const hls = new Hls({ maxBufferLength: 30 });
+    if (info.protocol !== "hls") {
+      this.audio.src = info.url;
+      this.playElement();
+      return;
+    }
+    void this.ensureHls().then((HlsCtor) => {
+      if (token !== this.playToken) return;
+      if (!HlsCtor || !HlsCtor.isSupported()) {
+        // чанк не догрузился/не поддерживается — fallback на прямой поток
+        this.audio.src = info.url;
+        this.playElement();
+        return;
+      }
+      const hls = new HlsCtor({
+        maxBufferLength: 12,
+        maxMaxBufferLength: 24,
+        backBufferLength: 8,
+        maxBufferSize: 20,
+      });
       this.hls = hls;
       hls.attachMedia(this.audio);
       hls.loadSource(info.url);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => this.playElement());
-      hls.on(Hls.Events.ERROR, (_evt, data) => {
+      hls.on(HlsCtor.Events.MANIFEST_PARSED, () => this.playElement());
+      hls.on(HlsCtor.Events.ERROR, (_evt, data) => {
         if (data.fatal && token === this.playToken) {
           this.handlers?.onError("HLS-поток недоступен");
         }
       });
-    } else {
-      this.audio.src = info.url;
-      this.playElement();
+    });
+  }
+
+  private async ensureHls(): Promise<typeof Hls | null> {
+    if (!this.hlsCtor) {
+      try {
+        this.hlsCtor = (await import("hls.js")).default;
+      } catch {
+        return null;
+      }
     }
+    return this.hlsCtor;
   }
 
   private playElement(): void {
@@ -390,7 +424,7 @@ class Engine {
         if (this.pitchNode) this.pitchNode.port.postMessage({ ratio: 1 });
       }
     } catch (err) {
-      console.log(`[fx] переключение питча не удалось: ${(err as Error).message}`);
+      console.warn(`[fx] переключение питча не удалось: ${(err as Error).message}`);
     }
     const amount = active ? Math.min(100, Math.max(0, this.fx.reverb)) / 100 : 0;
     if (this.dryGain && this.wetGain) {
@@ -448,9 +482,8 @@ class Engine {
           outputChannelCount: [2],
         });
         this.pitchReady = true;
-        console.log("[fx] питч-ворклет готов");
       } catch (err) {
-        console.log(`[fx] питч-ворклет недоступен, сдвиг тона выключен: ${(err as Error).message}`);
+        console.warn(`[fx] питч-ворклет недоступен, сдвиг тона выключен: ${(err as Error).message}`);
         this.pitchReady = false;
       } finally {
         this.pitchLoading = null;
@@ -509,7 +542,7 @@ class Engine {
       const target = this.audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
       if (typeof target.setSinkId === "function") await target.setSinkId(deviceId || "");
     } catch (err) {
-      console.log(`[engine] устройство вывода не применилось: ${(err as Error).message}`);
+      console.warn(`[engine] устройство вывода не применилось: ${(err as Error).message}`);
     }
   }
 

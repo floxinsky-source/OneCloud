@@ -156,9 +156,6 @@ export function maybeAutoTiming(track: ScTrack): void {
           lines.map((l) => ({ time: Math.round(l.time * 100) / 100, text: l.text })),
         );
         applyLines(track.id, lines.map((l) => ({ time: l.time, text: l.text })));
-        console.log(
-          `[auto-timing] «${track.title}»: вокал ${hints ? `${hints.vocalStart?.toFixed(1)}–${hints.vocalEnd?.toFixed(1)}с, пауз ${hints.boundaries?.length ?? 0}` : "не найден"} — строк ${lines.length}`,
-        );
       }
     } catch {
       // тихо: остаётся обычная текстовая оценка

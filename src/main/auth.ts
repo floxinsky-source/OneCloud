@@ -1,7 +1,7 @@
 // Вход через BrowserWindow на soundcloud.com/signin (partition "persist:soundcloud"),
 // чтение cookie oauth_token, профиль через /me, автовход и выход.
 import { BrowserWindow, session } from "electron";
-import { getMe, mapUser } from "./soundcloud";
+import { AuthError, getMe, mapUser } from "./soundcloud";
 import { clearAuth, readProfile, readToken, writeProfile, writeToken } from "./token";
 import type { Profile } from "../shared/types";
 
@@ -78,16 +78,32 @@ async function fetchProfile(_token: string): Promise<Profile | null> {
   return profile;
 }
 
-/** Автовход при запуске: проверяем сохранённый токен запросом /me. */
+/**
+ * Автовход при запуске: проверяем сохранённый токен запросом /me.
+ * Логика сохранения сессии: выходим из аккаунта ТОЛЬКО когда SoundCloud явно
+ * сказал, что токен невалиден (401/403 -> AuthError). Сетевые сбои (нет интернета,
+ * таймаут, DNS, 5xx) не разлогинивают — делаем пару мягких ретраев и оставляем
+ * сохранённый вход: у пользователя не пропадает профиль после одного неудачного
+ * запуска с плохой сетью.
+ */
 export async function restoreSession(): Promise<Profile | null> {
   const token = await readToken();
   if (!token) return null;
-  try {
-    return await fetchProfile(token);
-  } catch {
-    clearAuth();
-    return null;
+  const RETRIES = 2;
+  for (let attempt = 0; attempt <= RETRIES; attempt++) {
+    try {
+      return await fetchProfile(token);
+    } catch (err) {
+      if (err instanceof AuthError) {
+        // токен реально отозван/просрочен — только в этом случае чистим вход
+        clearAuth();
+        return null;
+      }
+      // сеть/сервер: на последней попытке возвращаем null, но НЕ выходим из аккаунта
+      if (attempt < RETRIES) await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+    }
   }
+  return null;
 }
 
 export async function logout(): Promise<void> {

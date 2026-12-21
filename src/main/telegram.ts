@@ -101,11 +101,11 @@ export function getTelegramConfig(): { botTokenMasked: string; chatId: string } 
   return { botTokenMasked: masked, chatId };
 }
 
-/** Сохранить конфиг бота (пустые значения не затирают старые). */
-export function saveTelegram(botToken?: string, chatId?: string): { botTokenMasked: string; chatId: string } {
+/** Сохранить конфиг бота (пустые значения не затирают старые). Токен уходит в шифрованное secrets.json. */
+export async function saveTelegram(botToken?: string, chatId?: string): Promise<{ botTokenMasked: string; chatId: string }> {
   const prev = readTelegramConfig();
   const nextToken = typeof botToken === "string" && botToken.trim() ? botToken.trim() : prev.botToken;
   const nextChat = typeof chatId === "string" && chatId.trim() ? chatId.trim() : prev.chatId;
-  saveTelegramConfig(nextToken, nextChat);
+  await saveTelegramConfig(nextToken, nextChat);
   return getTelegramConfig();
 }
