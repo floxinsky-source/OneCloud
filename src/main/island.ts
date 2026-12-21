@@ -47,7 +47,7 @@ export function createIsland(): void {
     if (s) win?.webContents.send("island:state", s);
     sync();
   });
-  ipcMain.on("island:hover", (_e, on: boolean) => win?.setIgnoreMouseEvents(!on, { forward: true }));
+  ipcMain.on("island:hover", (_e, on: boolean) => win?.setIgnoreMouseEvents(!on && !dot, { forward: true }));
   ipcMain.on("island:cmd", (_e, cmd: string) => getMainWindow()?.webContents.send(IPC.media, cmd));
   ipcMain.on("island:dot", (_e, on: boolean) => {
     dot = on;
