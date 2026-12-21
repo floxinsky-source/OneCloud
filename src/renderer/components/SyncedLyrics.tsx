@@ -111,8 +111,8 @@ function styleLine(el: HTMLElement, dist: number, anim: Anim = "smooth"): void {
   const abs = Math.min(Math.abs(dist), 6);
   const focus = anim === "focus";
   el.dataset.active = dist === 0 ? "1" : "0";
-  el.style.opacity = dist === 0 ? "1" : String(Math.max(focus ? 0.07 : 0.13, 0.85 - abs * (focus ? 0.27 : 0.17)));
-  el.style.filter = dist === 0 ? "none" : `blur(${Math.min(abs * (focus ? 2.2 : 1.3), focus ? 10 : 6)}px)`;
+  el.style.opacity = dist === 0 ? "1" : String(Math.max(focus ? 0.18 : 0.34, 0.85 - abs * (focus ? 0.22 : 0.12)));
+  el.style.filter = dist === 0 ? "none" : `blur(${Math.min(abs * (focus ? 1.2 : 0.5), focus ? 5 : 2)}px)`;
   const activeScale = focus ? 1.09 : anim === "neon" ? 1.04 : 1.055;
   el.style.transform =
     dist === 0 ? `scale(${activeScale})` : dist === Math.sign(dist) ? "scale(0.985)" : "scale(1)";
@@ -262,9 +262,7 @@ export function SyncedLyrics({ variant, centered = false }: { variant: Variant; 
           const w = line.words[wi];
           const span = words[wi];
           if (!w) continue;
-          if (t >= w.end) paintWord(span, "done", 0, an);
-          else if (t >= w.start) paintWord(span, "active", (t - w.start) / Math.max(0.001, w.end - w.start), an);
-          else paintWord(span, "future", 0, an);
+          paintWord(span, "done", 0, an); // вся строка сразу, как в Spotify
         }
       }
 
@@ -429,9 +427,7 @@ export function KinoLyrics({ mode }: { mode: "kino" | "minimal" }) {
           const span = words[wi];
           if (!w) continue;
           const an = st.ui.lyricsAnim;
-          if (t >= w.end) paintWord(span, "done", 0, an);
-          else if (t >= w.start) paintWord(span, "active", (t - w.start) / Math.max(0.001, w.end - w.start), an);
-          else paintWord(span, "future", 0, an);
+          paintWord(span, "done", 0, an); // вся строка сразу, как в Spotify
         }
       }
     };

@@ -44,19 +44,22 @@ function useBeat(ref: React.RefObject<HTMLDivElement | null>, active: boolean): 
       }
       lastBass = a.bass;
       pulse = Math.max(0, pulse - dt * 2);
-      el.style.setProperty("--oc-beat", (pulse * 0.75 + bass * 0.35).toFixed(3));
+      const v = (pulse * 0.75 + bass * 0.35).toFixed(3);
+      el.style.setProperty("--oc-beat", v);
+      // только помеченные элементы: переменная на :root пересчитывала бы весь документ
+      document.querySelectorAll<HTMLElement>(".beat").forEach((n) => n.style.setProperty("--oc-beat", v));
     };
     raf = requestAnimationFrame(step);
     return () => {
       cancelAnimationFrame(raf);
       el.style.setProperty("--oc-beat", "0");
+      document.querySelectorAll<HTMLElement>(".beat").forEach((n) => n.style.removeProperty("--oc-beat"));
     };
   }, [on, ref]);
 }
 
 export function Background() {
   const rootRef = useRef<HTMLDivElement>(null);
-  const glow = useApp((s) => s.glow);
   const blurIntensity = useApp((s) => s.ui.blurIntensity);
   const bgAnimations = useApp((s) => s.ui.bgAnimations);
   useBeat(rootRef, bgAnimations);
@@ -74,12 +77,14 @@ export function Background() {
       {/* единственный большой слой свечения из цвета обложки */}
       <div
         className="absolute w-[720px] h-[720px] rounded-full"
-        style={{ left: "calc(8% - 120px)", top: "calc(4% - 140px)", background: softCircle(300 * k, glow, 0.3), transition: "background 1.2s ease", opacity: "calc(0.8 + var(--oc-beat, 0) * 0.6)", transform: "scale(calc(1 + var(--oc-beat, 0) * 0.14))" }}
+        style={{ left: "calc(8% - 120px)", top: "calc(4% - 140px)", background: softCircle(300 * k, "var(--oc-accent, #c4000f)", 0.3), transition: "background 1.2s ease", opacity: "calc(0.8 + var(--oc-beat, 0) * 0.6)", transform: "scale(calc(1 + var(--oc-beat, 0) * 0.14))" }}
       />
       <div
         className="absolute w-[560px] h-[560px] rounded-full"
-        style={{ right: "calc(2% - 100px)", bottom: "calc(2% - 110px)", background: softCircle(230 * k, glow, 0.13), transition: "background 1.4s ease", opacity: "calc(0.8 + var(--oc-beat, 0) * 0.9)", transform: "scale(calc(1 + var(--oc-beat, 0) * 0.18))" }}
+        style={{ right: "calc(2% - 100px)", bottom: "calc(2% - 110px)", background: softCircle(230 * k, "var(--oc-accent, #c4000f)", 0.13), transition: "background 1.4s ease", opacity: "calc(0.8 + var(--oc-beat, 0) * 0.9)", transform: "scale(calc(1 + var(--oc-beat, 0) * 0.18))" }}
       />
+      {/* кровавая вспышка по краям на удар */}
+      <div className="absolute inset-0 beat-edge" />
       <div
         className="absolute inset-0"
         style={{ background: "radial-gradient(120% 120% at 50% 0%, transparent 55%, rgba(0,0,0,0.75) 100%)" }}

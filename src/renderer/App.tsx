@@ -45,6 +45,15 @@ const TrackPage = lazy(() => import("./pages/TrackPage").then((m) => ({ default:
 const FullscreenLyrics = lazy(() => import("./components/FullscreenLyrics").then((m) => ({ default: m.FullscreenLyrics })));
 
 export function App() {
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const { current: c, playing, position, duration } = useApp.getState();
+      api().islandState(
+        c ? { title: c.title, artist: c.user?.username ?? "", cover: c.artwork_url ?? "", playing, position, duration } : null,
+      );
+    }, 500);
+    return () => window.clearInterval(id);
+  }, []);
   const page = useApp((s) => s.page);
   const fullscreen = useApp((s) => s.fullscreen);
   const lyricScale = useApp((s) => s.ui.lyricScale);
@@ -92,17 +101,14 @@ export function App() {
   const preset = useApp((s) => s.ui.accentPreset);
   useEffect(() => {
     const root = document.documentElement.style;
-    root.setProperty("--oc-accent-rgb", rgbTripleOf(palette.accent));
-    root.setProperty("--oc-accent2-rgb", rgbTripleOf(palette.accent2));
-    root.setProperty("--oc-accent", palette.accent);
-    root.setProperty("--oc-accent2", palette.accent2);
-    root.setProperty("--oc-light", palette.light);
-    root.setProperty("--oc-dark", palette.dark);
-    // фиксированный пресет перекрывает палитру обложки
-    if (preset && preset !== "auto") {
-      root.setProperty("--oc-accent", preset);
-      root.setProperty("--oc-accent-rgb", rgbTripleOf(preset));
-    }
+    // «auto» = кроваво-красный; другой цвет можно выбрать пресетом в настройках
+    const main = preset && preset !== "auto" ? preset : "#c4000f";
+    root.setProperty("--oc-accent", main);
+    root.setProperty("--oc-accent-rgb", rgbTripleOf(main));
+    root.setProperty("--oc-accent2", "#6e0008");
+    root.setProperty("--oc-accent2-rgb", "110, 0, 8");
+    root.setProperty("--oc-light", "#ff6b70");
+    root.setProperty("--oc-dark", "#140002");
   }, [palette, preset]);
 
   useEffect(() => {

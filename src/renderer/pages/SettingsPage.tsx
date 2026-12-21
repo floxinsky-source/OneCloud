@@ -252,7 +252,7 @@ export function SettingsPage() {
         >
           <div className="flex items-center gap-1.5">
             {[
-              ["auto", "Из обложки", null],
+              ["auto", "Кровавый", "#c4000f"],
               ["rgb(var(--oc-accent-rgb, 225, 6, 19))", "", "rgb(var(--oc-accent-rgb, 225, 6, 19))"],
               ["#FF3B30", "", "#FF3B30"],
               ["#C62828", "", "#C62828"],

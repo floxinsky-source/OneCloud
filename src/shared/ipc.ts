@@ -218,6 +218,7 @@ export interface OneCloudApi {
   isMaximized(): Promise<boolean>;
   onMaximizedChanged(cb: (maximized: boolean) => void): () => void;
   onShown(cb: () => void): () => void;
+  islandState(state: unknown): void;
   onMedia(cb: (cmd: "toggle" | "next" | "prev") => void): () => void;
   splashStatus(text: string): void;
   splashDone(): void;

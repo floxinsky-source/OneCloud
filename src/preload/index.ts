@@ -106,6 +106,7 @@ const api: OneCloudApi = {
     ipcRenderer.on(IPC.winShown, listener);
     return () => ipcRenderer.removeListener(IPC.winShown, listener);
   },
+  islandState: (s: unknown) => ipcRenderer.send("island:state", s),
   onMedia: (cb: (cmd: MediaCmd) => void) => {
     const listener = (_e: unknown, cmd: MediaCmd) => cb(cmd);
     ipcRenderer.on(IPC.media, listener);

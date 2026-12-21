@@ -24,6 +24,7 @@ import * as genius from "./genius";
 import * as sc from "./soundcloud";
 import { readJson, writeJson } from "./store";
 import { createTray } from "./tray";
+import { createIsland } from "./island";
 import * as telegram from "./telegram";
 import { translateLines } from "./translate";
 import {
@@ -98,6 +99,7 @@ async function bootstrap(): Promise<void> {
   createSplash();
   createMainWindow();
   createTray();
+  createIsland();
 
   // автообновления (в dev/без publish-конфига тихо отключены)
   initUpdater();

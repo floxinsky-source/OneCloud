@@ -100,6 +100,14 @@ export function PlaylistPage() {
   const removeTrackFromPlaylist = useApp((s) => s.removeTrackFromPlaylist);
   const [dupOpen, setDupOpen] = useState(false);
 
+  // хук обязан стоять до раннего return, иначе React #300
+  const handleRemove = useCallback(
+    (track: ScTrack) => {
+      if (playlist) void removeTrackFromPlaylist(playlist.id, track.id);
+    },
+    [playlist?.id, removeTrackFromPlaylist],
+  );
+
   if (!playlist) {
     return (
       <div className="h-full flex flex-col items-center justify-center gap-4 text-center">
@@ -120,10 +128,6 @@ export function PlaylistPage() {
   // убирать треки можно только из своих плейлистов SoundCloud (не альбомы)
   const canRemove = Boolean(
     profile?.id && playlist.user?.id && playlist.user.id === profile.id && !playlist.is_album,
-  );
-  const handleRemove = useCallback(
-    (track: ScTrack) => void removeTrackFromPlaylist(playlist.id, track.id),
-    [playlist.id, removeTrackFromPlaylist],
   );
 
   const playShuffled = () => {

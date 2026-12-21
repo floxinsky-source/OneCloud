@@ -141,6 +141,8 @@ export const PALETTE_CSS_DEFAULTS = {
 
 /** r, g, b из "rgb(1, 2, 3)" / "rgb(r, g, b)". */
 export function rgbTripleOf(cssColor: string): string {
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(cssColor);
+  if (hex) return hex.slice(1).map((h) => parseInt(h, 16)).join(", ");
   const nums = cssColor.match(/\d+/g);
   return nums && nums.length >= 3 ? `${nums[0]}, ${nums[1]}, ${nums[2]}` : PALETTE_CSS_DEFAULTS.accent;
 }

@@ -72,8 +72,10 @@ export function parseQQSearch(payload: unknown): QQHit[] {
 
 /** base64 → LRC; битая строка отдаёт пустоту (кандидат просто отбросится). */
 export function decodeQQLrc(b64: string): string {
+  // Buffer.from не бросает на мусоре, а молча декодирует его — проверяем формат сами
+  if (!/^[A-Za-z0-9+/\s]*={0,2}\s*$/.test(b64)) return "";
   try {
-    return /^[A-Za-z0-9+/\s]*={0,2}\s*$/.test(b64) ? Buffer.from(b64, "base64").toString("utf8") : "";
+    return Buffer.from(b64, "base64").toString("utf8");
   } catch {
     return "";
   }

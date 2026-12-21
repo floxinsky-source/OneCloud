@@ -34,7 +34,7 @@ const preloadConfig = (entryName) => ({
 
 fs.rmSync(path.join(root, "dist/preload"), { recursive: true, force: true });
 
-for (const name of ["index", "splash"]) {
+for (const name of ["index", "splash", "island"]) {
   console.log(`[preload] сборка ${name}...`);
   await build(preloadConfig(name));
 }
@@ -42,7 +42,7 @@ for (const name of ["index", "splash"]) {
 // страховка: рядом с preload-файлами не должно быть никаких чанков
 const outDir = path.join(root, "dist/preload");
 const files = fs.readdirSync(outDir);
-const unexpected = files.filter((f) => !["index.js", "splash.js"].includes(f));
+const unexpected = files.filter((f) => !["index.js", "splash.js", "island.js"].includes(f));
 if (unexpected.length) {
   console.warn(`[preload] предупреждение: лишние файлы в dist/preload: ${unexpected.join(", ")}`);
 } else {

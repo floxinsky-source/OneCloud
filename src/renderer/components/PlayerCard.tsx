@@ -96,17 +96,17 @@ export function PlayerCard() {
         <Cover
           url={current.artwork_url}
           id={current.id}
-          className="aspect-square rounded-2xl"
+          className="beat beat-cover aspect-square rounded-2xl"
           style={{ width: "min(100%, 100cqh, 460px)" }}
           shrinkOnPause
         />
         {/* мягкая тень снизу — глубина и читаемость */}
         <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/50 via-black/15 to-transparent pointer-events-none" />
         {playing && (
-          <div className="absolute left-4 bottom-4 flex items-center gap-2.5 glass glass-blur liquid px-3.5 py-1.5 rounded-full text-[12px] font-bold">
+          <div className="absolute left-4 bottom-4"><div className="flex items-center gap-2.5 whitespace-nowrap glass glass-blur liquid px-3.5 py-1.5 rounded-full text-[12px] font-bold">
             <Equalizer playing bars={3} />
             Сейчас играет
-          </div>
+          </div></div>
         )}
       </div>
 
