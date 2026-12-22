@@ -107,7 +107,7 @@ export function TrackMetaModal() {
                   onClick={() => setRating(r)}
                   title={`Оценка ${r}`}
                 >
-                  ★
+                  <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" style={{ display: "inline", verticalAlign: "-0.12em" }}><path d="m12 2 3 6.6 7 .8-5.2 4.8 1.5 7L12 17.6 5.7 21.2l1.5-7L2 9.4l7-.8Z" /></svg>
                 </motion.button>
               ))}
               {meta.rating > 0 && <span className="text-[12px] text-white/45 ml-2">{meta.rating}/5</span>}

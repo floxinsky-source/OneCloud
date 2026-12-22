@@ -43,7 +43,7 @@ function UserCard({ user, index }: { user: ScUser; index: number }) {
       <div className="min-w-0 flex-1">
         <div className="text-[14px] font-bold truncate flex items-center gap-1.5">
           {user.username}
-          {user.verified && <span className="text-[rgb(var(--oc-accent-rgb,225,6,19))] text-[11px] font-extrabold">✓</span>}
+          {user.verified && <span className="text-[rgb(var(--oc-accent-rgb,225,6,19))] text-[11px] font-extrabold"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" style={{ display: "inline", verticalAlign: "-0.12em" }}><path d="M9 17.6 3.8 12.4l2-2L9 13.6l9.2-9.2 2 2Z" /></svg></span>}
         </div>
         <div className="text-[12.5px] text-white/55 mt-0.5">{formatCount(user.followers_count)} подписчиков</div>
         {typeof user.track_count === "number" && (

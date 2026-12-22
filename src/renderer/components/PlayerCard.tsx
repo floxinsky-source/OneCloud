@@ -135,7 +135,7 @@ export function PlayerCard() {
         <div className="flex items-center gap-2 text-[11.5px] text-white/45 tabular-nums whitespace-nowrap">
           <span title="Прослушивания">{formatCount(current.playback_count)} воспроизведений</span>
           <span className="w-1 h-1 rounded-full bg-white/25" />
-          <span className="text-[rgba(var(--oc-accent-rgb,225,6,19),0.9)]">♥ {formatCount(current.favoritings_count)}</span>
+          <span className="text-[rgba(var(--oc-accent-rgb,225,6,19),0.9)]"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" style={{ display: "inline", verticalAlign: "-0.12em" }}><path d="M12 21 3.5 12.7a5.4 5.4 0 0 1 8.5-6.6 5.4 5.4 0 0 1 8.5 6.6Z" /></svg> {formatCount(current.favoritings_count)}</span>
           <span className="w-1 h-1 rounded-full bg-white/25" />
           <span title="Репосты">↻ {formatCount(current.reposts_count)}</span>
         </div>

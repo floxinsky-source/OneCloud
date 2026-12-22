@@ -1,3 +1,4 @@
+import { yrcToLrc } from "../shared/yrc";
 // NetEase Cloud Music (网易云音乐) — третий источник текстов: огромная база
 // синхронных LRC, в том числе много русской и европейской музыки.
 //   поиск: music.163.com/api/search/get?s=…&type=1&limit=…
@@ -169,7 +170,10 @@ export async function searchNeteaseCandidates(opts: {
   const lyricRes = await Promise.allSettled(
     top.map(async (hit): Promise<RemoteTrack | null> => {
       const data = (await neFetchJson(`${LYRIC}?id=${hit.id}&lv=-1&kv=-1&tv=-1`)) as NELyricResponse | null;
-      const raw = data?.lrc?.lyric ?? "";
+      // yrc — пословные тайминги; если их нет или запрос не прошёл, берём обычный LRC
+      const v1 = (await neFetchJson(`${LYRIC}/v1?id=${hit.id}&cp=false&lv=0&yv=0`)) as { yrc?: { lyric?: string } } | null;
+      const words = yrcToLrc(v1?.yrc?.lyric ?? "");
+      const raw = words && neteaseLyricUsable(words) ? words : (data?.lrc?.lyric ?? "");
       if (!neteaseLyricUsable(raw)) return null;
       return neHitToTrack(hit, raw);
     }),

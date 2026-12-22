@@ -74,14 +74,12 @@ describe("polishTimings", () => {
     expect(lines.map((l) => l.text)).toEqual(["а"]);
   });
 
-  it("сжимает тайминги sped up-версии (текст залезает в аутро)", () => {
+  it("не сжимает тайминги, даже если текст кончается у самого конца", () => {
     // трек 180с, текст кончается на 179с (оригинал на 200с)
     const input = [mkLine(10, "раз"), mkLine(90, "два"), mkLine(179, "три")];
     const out = polishTimings(input, 180);
     const last = out[out.length - 1].time;
-    // после сжатия последняя строка должна уехать назад, к правдоподобному концу (~173с)
-    expect(last).toBeLessThan(176);
-    expect(last).toBeGreaterThan(150);
+    expect(last).toBe(179);
   });
 
   it("НЕ растягивает тайминги при коротком положительном дрейфе (нормальное аутро)", () => {
@@ -91,14 +89,12 @@ describe("polishTimings", () => {
     expect(out[out.length - 1].time).toBeCloseTo(167, 1);
   });
 
-  it("растягивает только при большом дрейфе (текст кончается подозрительно рано)", () => {
+  it("не растягивает тайминги при длинном аутро", () => {
     // трек 200с, текст кончается на 140с — дрейф 52с (>= 6с, < 35% длительности)
     const input = [mkLine(5, "раз"), mkLine(70, "два"), mkLine(140, "три")];
     const out = polishTimings(input, 200);
     const last = out[out.length - 1].time;
-    expect(last).toBeGreaterThan(140);
-    // растяжение ограничено k <= 1.15
-    expect(last).toBeLessThan(170);
+    expect(last).toBe(140);
   });
 
   it("не масштабирует дрейф больше 35% длительности (слишком ненадёжные данные)", () => {

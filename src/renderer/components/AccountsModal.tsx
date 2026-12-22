@@ -22,7 +22,7 @@ const SERVICES: Meta[] = [
   { id: "soundcloud", name: "SoundCloud", letter: "SC", color: "#ff5500", desc: "Основной сервис: через него играет музыка. Лайки, плейлисты и история." },
   { id: "spotify", name: "Spotify", letter: "S", color: "#1db954", desc: "Ваши плейлисты и «Понравившиеся треки» — перенос в OneCloud." },
   { id: "yandex", name: "Яндекс Музыка", letter: "Я", color: "#ffcc00", desc: "Ваши плейлисты и «Мне нравится». Может быть недоступна в вашем регионе." },
-  { id: "youtube", name: "YouTube / YT Music", letter: "▶", color: "#ff0033", desc: "Вход не нужен: публичные плейлисты переносятся по ссылке." },
+  { id: "youtube", name: "YouTube / YT Music", letter: "YT", color: "#ff0033", desc: "Вход не нужен: публичные плейлисты переносятся по ссылке." },
 ];
 
 export function AccountsModal() {
@@ -127,7 +127,7 @@ export function AccountsModal() {
                           <span className="text-[14px] font-bold">{m.name}</span>
                           {connected && (
                             <span className="text-[10.5px] font-bold text-emerald-300 bg-emerald-400/10 border border-emerald-400/30 rounded-full px-2 py-0.5 truncate max-w-[180px]">
-                              ✓ {st?.user ?? "подключено"}
+                              <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" style={{ display: "inline", verticalAlign: "-0.12em" }}><path d="M9 17.6 3.8 12.4l2-2L9 13.6l9.2-9.2 2 2Z" /></svg> {st?.user ?? "подключено"}
                             </span>
                           )}
                         </div>

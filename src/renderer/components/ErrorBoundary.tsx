@@ -37,7 +37,7 @@ export class ErrorBoundary extends Component<Props, State> {
         style={{ background: "radial-gradient(120% 90% at 50% 0%, rgba(225, 6, 19, 0.14), rgba(5, 5, 5, 1) 70%)" }}
       >
         <div className="glass glow-ring w-full max-w-[520px] p-7 text-center">
-          <div className="text-[40px] leading-none mb-3">⚠️</div>
+          <div className="text-[40px] leading-none mb-3"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" style={{ display: "inline", verticalAlign: "-0.12em" }}><path d="M12 2 1 21h22ZM11 9h2v6h-2Zm0 8h2v2h-2Z" /></svg></div>
           <div className="text-[18px] font-extrabold mb-2">Что-то сломалось на экране</div>
           <div className="text-[13px] text-white/60 leading-relaxed mb-1">
             Интерфейс восстановится после перезагрузки приложения. Музыка и настройки не пострадают.

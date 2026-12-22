@@ -46,7 +46,7 @@ const NEG_TTL = 1000 * 60 * 60 * 24 * 3;
  *  v3 — транслитерация в матчинге + резервный источник Genius.
  *  v4 — добавлены источники QQ Music и NetEase (синхронные LRC): негативные
  *  кэши старых версий сбрасываются, треки без текста ищутся заново. */
-const ALGO_VERSION = 4;
+const ALGO_VERSION = 5;
 /** время старта процесса: негативный кэш, записанный прошлыми запусками, перепроверяем один раз за сессию */
 const SESSION_START = Date.now();
 /** сколько кандидатов помним для модалки «Не тот текст?» */
@@ -251,9 +251,18 @@ async function collectCandidates(req: LyricsRequest): Promise<RankedItem[]> {
     }
   }
 
-  return [...map.values()]
+  const ranked = [...map.values()]
     .map((r) => ({ ...r, score: scoreCandidate(r.item, ctx) }))
     .sort((a, b) => b.score.score - a.score.score);
+  // почти равный по очкам кандидат с настоящими таймингами слов и той же длиной — вперёд
+  const i = ranked.findIndex(
+    (r) =>
+      r.item.syncedLyrics?.includes("<") &&
+      Math.abs((r.item.duration ?? 0) - ctx.durationSec) <= 2 &&
+      r.score.score > 0 && r.score.score >= ranked[0].score.score * 0.9,
+  );
+  if (i > 0) ranked.unshift(...ranked.splice(i, 1));
+  return ranked;
 }
 
 // ---------- память кандидатов для модалки «Не тот текст?» ----------

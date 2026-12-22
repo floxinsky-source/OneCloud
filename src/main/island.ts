@@ -7,6 +7,9 @@ import { getMainWindow } from "./window";
 import { islandHtml } from "./islandHtml";
 
 let win: BrowserWindow | null = null;
+let ready = false;
+let hiddenAt = 0;
+let state: unknown = null;
 let dot = false;
 let track = false;
 let muted = false; // Ctrl+Alt+I
@@ -22,34 +25,51 @@ function place(): void {
 }
 
 function sync(): void {
-  if (!win || win.isDestroyed()) return;
   const main = getMainWindow();
   const away = !main || !main.isVisible() || main.isMinimized() || !main.isFocused();
   // фокус на самом айленде не должен его прятать
-  if (track && !muted && (away || win.isFocused())) {
-    if (!win.isVisible()) {
+  if (track && !muted && (away || win?.isFocused())) {
+    hiddenAt = 0;
+    if (!win) build();
+    else if (ready && !win.isVisible()) {
       win.showInactive();
       win.webContents.send("island:show");
     }
-  } else win.hide();
+  } else if (win) {
+    win.hide();
+    hiddenAt ||= Date.now();
+    // минуту не нужен — закрываем процесс и отдаём память
+    if (Date.now() - hiddenAt > 60_000) {
+      win.destroy();
+      win = null;
+    }
+  }
 }
 
-export function createIsland(): void {
+function build(): void {
+  ready = false;
   win = new BrowserWindow({
     show: false, frame: false, transparent: true, resizable: false, movable: false,
     skipTaskbar: true, focusable: false, hasShadow: false, fullscreenable: false,
-    webPreferences: { preload: path.join(__dirname, "../preload/island.js"), sandbox: true },
+    webPreferences: { preload: path.join(__dirname, "../preload/island.js"), sandbox: true, spellcheck: false },
   });
-  dot = fs.existsSync(dotFile()); // помним, что айленд скрыт
-  globalShortcut.register("Control+Alt+I", () => { muted = !muted; sync(); });
   win.setAlwaysOnTop(true, "screen-saver");
   place();
   win.setIgnoreMouseEvents(!dot, { forward: true });
-  win.webContents.on("did-finish-load", () => win?.webContents.send("island:mode", dot));
+  win.webContents.on("did-finish-load", () => {
+    ready = true;
+    win?.webContents.send("island:mode", dot);
+    win?.webContents.send("island:state", state);
+  });
   void win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(islandHtml));
+}
 
+export function createIsland(): void {
+  dot = fs.existsSync(dotFile()); // помним, что айленд скрыт
+  globalShortcut.register("Control+Alt+I", () => { muted = !muted; sync(); });
   ipcMain.on("island:state", (_e, s) => {
     track = Boolean(s);
+    state = s;
     if (s) win?.webContents.send("island:state", s);
     sync();
   });
@@ -65,5 +85,9 @@ export function createIsland(): void {
   });
   setInterval(sync, 400);
   // иначе скрытое окно айленда не даст сработать window-all-closed
-  getMainWindow()?.on("closed", () => win?.destroy());
+  getMainWindow()?.on("closed", () => {
+    track = false;
+    win?.destroy();
+    win = null;
+  });
 }

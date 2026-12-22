@@ -97,19 +97,26 @@ const TIME_TAG = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
 
 export function parseLrc(text: string): LyricsLine[] {
   const raw: { time: number; text: string }[] = [];
+  const real = new Map<number, LyricsLine["words"]>(); // настоящие тайминги слов (NetEase)
   for (const line of text.split(/\r?\n/)) {
     const tags = [...line.matchAll(TIME_TAG)];
     if (!tags.length) continue;
-    const content = line.replace(/\[[^\]]*\]/g, "").trim();
+    const tagged = [...line.matchAll(/<([\d.]+),([\d.]+)>([^<]*)/g)].map((w) => ({
+      word: w[3].trim(), start: Number(w[1]), end: Number(w[2]),
+    }));
+    const content = line.replace(/\[[^\]]*\]|<[\d.]+,[\d.]+>/g, "").trim();
     for (const m of tags) {
       const min = Number(m[1]);
       const sec = Number(m[2]);
       const fracRaw = m[3] ?? "0";
       const frac = Number(fracRaw.padEnd(3, "0").slice(0, 3)) / 1000;
       raw.push({ time: min * 60 + sec + frac, text: content });
+      if (tagged.length) real.set(min * 60 + sec + frac, tagged);
     }
   }
-  return allocateLineTimings(raw);
+  const lines = allocateLineTimings(raw);
+  for (const l of lines) l.words = real.get(l.time) ?? l.words;
+  return lines;
 }
 
 /**
@@ -138,24 +145,6 @@ export function polishTimings(lines: LyricsLine[], durationSec: number): LyricsL
   }
   if (out.length < 2) return out;
 
-  const first = out[0].time;
-  const last = out[out.length - 1].time;
-  // правдоподобный конец текста: до конца трека остаётся 3–12с (аутро/тишина)
-  const idealEnd = dur - Math.min(Math.max(3, dur * 0.04), 12);
-  const drift = idealEnd - last;
-  const stretch = drift >= 6; // текст кончается подозрительно рано
-  const compress = drift <= -3; // текст «залезает» в аутро (sped up / лишние теги)
-  if ((stretch || compress) && Math.abs(drift) < dur * 0.35 && last > 10 && last > first) {
-    const rawK = (idealEnd - first) / (last - first);
-    const k = Math.max(0.85, Math.min(1.15, rawK));
-    for (const l of out) {
-      l.time = first + (l.time - first) * k;
-      for (const w of l.words) {
-        w.start = first + (w.start - first) * k;
-        w.end = first + (w.end - first) * k;
-      }
-    }
-  }
   if (out[0].time < 1.2 && dur > 40) out[0].time = 1.2;
   return out;
 }
