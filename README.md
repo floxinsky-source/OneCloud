@@ -1,9 +1,9 @@
 <img width="512" height="512" alt="icon" src="https://github.com/user-attachments/assets/99267355-6861-49c2-a067-79650f0711eb" />
 # OneCloud music
 
-Десктопный клиент SoundCloud для Windows с синхронными текстами песен.
+Десктопный клиент SoundCloud для Windows с караоке-текстами, динамик-айлендом и статусом в Discord.
 
-![Version](https://img.shields.io/badge/version-1.5.0-blue) ![Platform](https://img.shields.io/badge/platform-Windows-lightgrey) ![License](https://img.shields.io/badge/license-MIT-green)
+![Version](https://img.shields.io/badge/version-1.7.5-blue) ![Platform](https://img.shields.io/badge/platform-Windows-lightgrey) ![License](https://img.shields.io/badge/license-MIT-green)
 
 ## Возможности
 
@@ -14,6 +14,12 @@
 - **Импорт плейлистов** из Spotify, Яндекс Музыки, текстового файла или простого списка (с подбором совпадений на SoundCloud).
 - **Last.fm скробблинг** — now playing и скробблы после половины трека.
 - **«Сейчас слушаю» в Telegram** — карточка трека через собственного бота.
+- **Динамик-айленд** — мини-плеер поверх окон со строкой песни, даже когда свёрнут.
+- **Discord Rich Presence** — «Слушает OneCloud music» в профиле, включается одним тумблером.
+- **Темы и режимы** — пресеты оформления, режимы Classic / Lite / Ultra-Lite, настраиваемый фон полноэкранного режима.
+- **LRC-редактор** — своя синхронизация текста и экспорт в `.lrc`.
+- **Удобства** — поиск песни по строчке, живые подсказки, перетаскивание ссылок SoundCloud, глобальные хоткеи, продолжение с места остановки.
+- **Вход по куке** `oauth_token`.
 - **Системный трей** с управлением плеером.
 - **Автообновления** — приложение само проверяет и ставит новые версии с GitHub Releases.
 
@@ -46,11 +52,11 @@ npm run build:main  # сборка main + preload
 ## Как выпустить новую версию
 
 1. В `electron-builder.yml` один раз укажите свой `owner`/`repo` (ваш GitHub-репозиторий).
-2. Поднимите `version` в `package.json` (например, `1.3.0` → `1.3.1`), закоммитьте.
-3. Создайте тег и запушьте:
+2. Закоммитьте изменения и запушьте.
+3. Поднимите версию и отправьте тег:
    ```
-   git tag v1.3.1
-   git push origin main --tags
+   npm version patch
+   git push --follow-tags
    ```
 4. GitHub Actions соберёт установщик на Windows-раннере и создаст **черновик релиза** со всеми файлами (exe, latest.yml, blockmap).
 5. Откройте Releases → черновик → допишите описание → **Publish release**.
