@@ -1,4 +1,5 @@
-<img width="512" height="512" alt="icon" src="https://github.com/user-attachments/assets/99267355-6861-49c2-a067-79650f0711eb" />
+<img width="256" height="256" alt="icon" src="build/icon.png" />
+
 # OneCloud music
 
 Десктопный клиент SoundCloud для Windows с караоке-текстами, динамик-айлендом и статусом в Discord.
