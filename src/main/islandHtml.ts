@@ -37,7 +37,7 @@ document.querySelectorAll("button").forEach(b=>b.onclick=()=>api.cmd(b.dataset.c
 document.querySelector(".bar").onclick=(e)=>api.cmd("seek:"+e.offsetX/e.currentTarget.clientWidth);
 const pop=()=>{i.classList.remove("in");void i.offsetWidth;i.classList.add("in")};
 let lastLyric="__none__";
-const setLyric=(t)=>{const el=$("ly");if(t===lastLyric)return;lastLyric=t;el.classList.remove("show");if(t){setTimeout(()=>{el.textContent=t;el.classList.add("show")},180)}else{setTimeout(()=>{el.textContent=""},200)}};
+const setLyric=(t)=>{const el=$("ly");if(t===lastLyric)return;lastLyric=t;el.classList.remove("show");if(t){setTimeout(()=>{el.textContent=t;el.classList.add("on","show")},180)}else{setTimeout(()=>{el.textContent="";el.classList.remove("on")},200)}};
 api.on("show",pop);
 api.on("mode",(d)=>{document.body.classList.toggle("dot",d);i.style.cssText="";if(!d)pop()});
 api.on("state",(s)=>{i.style.zoom=s.scale;$("l").style.color=s.liked?"#e10613":"#fff";$("n").textContent=s.title;$("a").textContent=s.artist;setLyric(s.lyric||"");if($("img").getAttribute("src")!==s.cover)$("img").src=s.cover;
