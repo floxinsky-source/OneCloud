@@ -5,6 +5,7 @@
 // заставляли HLS-поток заново качать сегменты (ощущалось как «лагает»).
 import { useRef, useState } from "react";
 import { formatTime } from "../lib/format";
+import { useApp } from "../store";
 
 interface ProgressBarProps {
   position: number;
@@ -18,6 +19,8 @@ export function ProgressBar({ position, duration, onSeek, className = "" }: Prog
   const [hoverPct, setHoverPct] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const [dragPos, setDragPos] = useState(0);
+  // реактивный акцент: заливка дышит в такт басу (класс .beat; CSS глушит в Ultra-Lite)
+  const pulse = useApp((s) => s.ui.accentPulse && s.ui.profile !== "ultra");
 
   const dur = Math.max(duration, 0.1);
   const shownPos = dragging ? dragPos : Math.min(position, dur);
@@ -34,7 +37,7 @@ export function ProgressBar({ position, duration, onSeek, className = "" }: Prog
   return (
     <div
       ref={ref}
-      className={`pbar ${dragging ? "dragging" : ""} ${className}`}
+      className={`pbar ${pulse ? "beat" : ""} ${dragging ? "dragging" : ""} ${className}`}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
         setDragging(true);

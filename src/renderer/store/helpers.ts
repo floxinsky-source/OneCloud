@@ -118,8 +118,36 @@ export function persistSettings(): void {
       ui: s.ui,
       lyricOffsets: s.lyricOffsets,
       localHistory: s.localHistory,
+      lastPos: Math.max(0, Math.floor(s.position || 0)),
     });
   }, 600);
+}
+
+// ---------- автовозобновление после перезапуска ----------
+
+/** Позиция восстановленного трека, которую нужно применить при первом запуске. */
+let pendingResumeSec = 0;
+let posPersistTimer: ReturnType<typeof setInterval> | null = null;
+
+/** Запомнить позицию из settings.json (вызывается из init, без автоплея). */
+export function setPendingResume(sec: number): void {
+  pendingResumeSec = Math.max(0, sec);
+}
+
+/** Забрать сохранённую позицию (одноразово) — применяется при первом запуске трека. */
+export function consumePendingResume(): number {
+  const sec = pendingResumeSec;
+  pendingResumeSec = 0;
+  return sec;
+}
+
+/** Запускает периодическое сохранение позиции (раз в 15с во время воспроизведения). */
+export function startPosPersist(): void {
+  if (posPersistTimer) return;
+  posPersistTimer = setInterval(() => {
+    const s = app().getState();
+    if (s.playing && s.current) persistSettings();
+  }, 15000);
 }
 
 // ---------- интеграции ----------
@@ -226,6 +254,8 @@ export function switchTo(track: ScTrack, index: number, queue: ScTrack[]): void 
     relatedFor: null,
     localHistory,
   });
+  // новый трек — сохранённая позиция прошлой сессии больше не актуальна
+  pendingResumeSec = 0;
   persistSettings();
   void engine.play(track);
   void app().getState().loadLyrics(track);

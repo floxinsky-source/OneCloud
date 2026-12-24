@@ -5,7 +5,7 @@ import { engine } from "../../audio/engine";
 import { api } from "../../api";
 import { DEFAULT_PALETTE } from "../../lib/palette";
 import { DEFAULT_UI } from "../../../shared/types";
-import { applyPalette, fadeOutAndStop, isStubTrack, hydrateStubs, persistSettings } from "../helpers";
+import { applyPalette, fadeOutAndStop, isStubTrack, hydrateStubs, persistSettings, setPendingResume, startPosPersist } from "../helpers";
 import type { AppStore, ShellSlice } from "../types";
 import type { ScPlaylist } from "../../../shared/types";
 
@@ -28,12 +28,14 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
   metaStore: {},
   helpOpen: false,
   sleepMode: "off",
+  onboardingOpen: false,
+  whatsNewOpen: false,
 
   // ---- тосты ----
-  toast: (text, kind = "info") => {
+  toast: (text, kind = "info", action) => {
     const id = toastSeq++;
-    set({ toasts: [...get().toasts, { id, text, kind }] });
-    setTimeout(() => get().dropToast(id), 5200);
+    set({ toasts: [...get().toasts, { id, text, kind, ...(action ? { action } : {}) }] });
+    setTimeout(() => get().dropToast(id), action ? 7500 : 5200);
   },
   dropToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
 
@@ -45,6 +47,11 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
       const index = Math.min(Math.max(s.index ?? 0, 0), Math.max(queue.length - 1, 0));
       const current = s.lastTrack ?? queue[index] ?? null;
       const ui = { ...DEFAULT_UI, ...(s.ui ?? {}) };
+      // защита от кривых/старых значений профиля/темы/фона из settings.json
+      ui.profile = ui.profile === "lite" || ui.profile === "ultra" ? ui.profile : "classic";
+      if (ui.fsBg !== "blood" && ui.fsBg !== "cover" && ui.fsBg !== "black") ui.fsBg = "blood";
+      if (typeof ui.fsBlobs !== "boolean") ui.fsBlobs = true;
+      if (typeof ui.fsGrain !== "boolean") ui.fsGrain = true;
       set({
         volume: s.volume ?? ui.defaultVolume,
         muted: s.muted ?? false,
@@ -57,6 +64,11 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
         lyricOffsets: s.lyricOffsets ?? {},
         localHistory: s.localHistory ?? [],
       });
+      // автовозобновление: запоминаем сохранённую позицию, применится при первом
+      // запуске воспроизведения восстановленного трека (без автоплея)
+      if (ui.autoResume && current && typeof s.lastPos === "number" && s.lastPos > 5) {
+        setPendingResume(s.lastPos);
+      }
     }
     engine.setVolume(get().volume);
     engine.setMuted(get().muted);
@@ -134,13 +146,17 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
       },
     });
 
-    // медиа-клавиши и трей (main -> renderer)
+    // медиа-клавиши, трей и глобальные хоткеи (main -> renderer)
     api().onMedia((cmd) => {
       const st = get();
       if (cmd === "toggle") st.togglePlay();
       else if (cmd === "next") st.next();
       else if (cmd === "prev") st.prev();
+      else if (cmd === "like" && st.current && st.profile) void st.toggleLike(st.current);
     });
+
+    // периодическое сохранение позиции для автовозобновления (раз в 15с во время игры)
+    startPosPersist();
 
     // заставка: статус и завершение после восстановления сессии
     try {
@@ -186,9 +202,23 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
     }
 
     try {
-      if (!get().profile && !localStorage.getItem("oc-welcome-done")) set({ accountsOpen: true, accountsWelcome: true });
+      // окно аккаунтов показываем только ПОСЛЕ онбординга (иначе два окна одновременно);
+      // флаг ставится сам — новые пользователи сначала проходят визард
+      if (!get().profile && !localStorage.getItem("oc-welcome-done") && get().ui.onboardingDone) {
+        set({ accountsOpen: true, accountsWelcome: true });
+      }
     } catch {
       // localStorage недоступен — просто без приветствия
+    }
+
+    // онбординг-визард: первый запуск (или пока не пройдён) — показываем после заставки
+    if (!get().ui.onboardingDone) {
+      setTimeout(() => set({ onboardingOpen: true }), 800);
+    } else {
+      // «Что нового» — один раз на версию
+      import("../../lib/whatsNew").then(({ checkWhatsNew }) => {
+        if (checkWhatsNew()) set({ whatsNewOpen: true });
+      });
     }
   },
 
@@ -220,17 +250,22 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
   toggleQueue: () => set({ queueOpen: !get().queueOpen }),
   toggleHelp: () => set({ helpOpen: !get().helpOpen }),
 
+  // ---- онбординг и «Что нового» ----
+  startOnboarding: () => set({ onboardingOpen: true }),
+  closeOnboarding: () => set({ onboardingOpen: false }),
+  openWhatsNew: () => set({ whatsNewOpen: true }),
+  closeWhatsNew: () => set({ whatsNewOpen: false }),
+
   // ---- контекстное меню ----
   openMenu: (x, y, track, list) => set({ menu: { x, y, track, list } }),
   closeMenu: () => set({ menu: null }),
 
   // ---- добавление в плейлист ----
   openPicker: (track) => {
-    // локальные плейлисты доступны без входа — пикер открываем всегда;
-    // ограничения SoundCloud (запись) проверяются внутри при выборе облачного плейлиста
-    if (get().profile && localStorage.getItem("oc-playlist-write") === "no") {
-      get().toast("SoundCloud не разрешил изменять плейлисты — доступны только локальные", "error");
-    }
+    // локальные плейлисты доступны без входа — пикер открываем всегда.
+    // Старый тост-«пугалка» по флагу oc-playlist-write убран: запись в плейлисты
+    // SoundCloud работает (PUT вместо PATCH/POST), а реальную ошибку показывает
+    // само действие; первый же успех сбрасывает устаревший флаг.
     if (!get().profile && !get().playlists.length) void get().loadPlaylists().catch(() => undefined);
     set({ pickerFor: track });
   },
@@ -241,6 +276,9 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
     try {
       const playlist = await api().createPlaylist(title);
       set({ playlists: [playlist, ...get().playlists] });
+      // запись на SoundCloud снова работает — сбрасываем старый kill-switch,
+      // чтобы из тоста при открытии пикера больше не пугал «доступны только локальные»
+      localStorage.removeItem("oc-playlist-write");
       get().toast(`Плейлист «${title}» создан`, "success");
       return playlist;
     } catch (err) {
@@ -257,6 +295,7 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
     try {
       const ok = await api().addToPlaylist(playlistId, trackId);
       if (ok) {
+        localStorage.removeItem("oc-playlist-write");
         const patchList = (p: ScPlaylist) =>
           p.tracks.some((t) => t.id === trackId)
             ? p
@@ -283,13 +322,31 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
     // оптимистично: убираем сразу, при ошибке откатываем
     const prevPlaylists = get().playlists;
     const prevOpen = get().openPlaylist;
+    const removedTrack = prevOpen?.tracks.find((t) => t.id === trackId) ?? prevPlaylists.find((p) => p.id === playlistId)?.tracks.find((t) => t.id === trackId) ?? null;
     set({
       playlists: prevPlaylists.map((p) => (p.id === playlistId ? removeFrom(p) : p)),
       openPlaylist: prevOpen && prevOpen.id === playlistId ? removeFrom(prevOpen) : prevOpen,
     });
     try {
       await api().removeFromPlaylist(playlistId, trackId);
-      get().toast("Убрано из плейлиста", "success");
+      get().toast("Убрано из плейлиста", "success", {
+        label: "Отменить",
+        run: () => {
+          const st = get();
+          const addBack = (p: ScPlaylist): ScPlaylist =>
+            p.tracks.some((t) => t.id === trackId)
+              ? p
+              : { ...p, track_count: Math.max(p.track_count, p.tracks.length + 1), tracks: [...p.tracks, ...(removedTrack ? [removedTrack] : [])] };
+          set({
+            playlists: st.playlists.map((p) => (p.id === playlistId ? addBack(p) : p)),
+            openPlaylist: st.openPlaylist && st.openPlaylist.id === playlistId ? addBack(st.openPlaylist) : st.openPlaylist,
+          });
+          void api()
+            .addToPlaylist(playlistId, trackId)
+            .catch(() => st.toast("Не удалось вернуть трек на SoundCloud — он вернётся при синхронизации", "error"));
+          st.toast("Вернули в плейлист", "success");
+        },
+      });
     } catch (err) {
       set({ playlists: prevPlaylists, openPlaylist: prevOpen });
       get().toast(`Не удалось убрать из плейлиста: ${(err as Error).message}`, "error");

@@ -43,6 +43,19 @@ npm run build       # сборка renderer
 npm run build:main  # сборка main + preload
 ```
 
+## Как выпустить новую версию
+
+1. В `electron-builder.yml` один раз укажите свой `owner`/`repo` (ваш GitHub-репозиторий).
+2. Поднимите `version` в `package.json` (например, `1.3.0` → `1.3.1`), закоммитьте.
+3. Создайте тег и запушьте:
+   ```
+   git tag v1.3.1
+   git push origin main --tags
+   ```
+4. GitHub Actions соберёт установщик на Windows-раннере и создаст **черновик релиза** со всеми файлами (exe, latest.yml, blockmap).
+5. Откройте Releases → черновик → допишите описание → **Publish release**.
+
+После публикации у всех пользователей приложение само предложит и поставит обновление.
 
 ## Структура проекта
 

@@ -115,3 +115,60 @@ export async function logout(): Promise<void> {
     // сессия уже чистая
   }
 }
+
+/**
+ * Разбор вставленного токена из любого формата: сырой токен, «OAuth <token>»,
+ * URL-закодированная строка, заголовок Cookie с oauth_token=….
+ */
+export function parseTokenInput(input: string): string | null {
+  const text = String(input ?? "").trim();
+  if (!text) return null;
+  // oauth_token=... в куках или query-параметрах (расшифровываем %XX)
+  const cookieMatch = /oauth_token(?:=|%3[dD])(?:%22|"|\s)*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,64})/i.exec(text);
+  if (cookieMatch) return cookieMatch[1];
+  // «OAuth <token>» или просто UUID/hex-токен в тексте
+  const rawMatch = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?:^|[\s"])[0-9a-f]{32,64}(?:[\s"]|$))/i.exec(
+    text.replace(/^oauth\s+/i, ""),
+  );
+  if (rawMatch) return rawMatch[1].trim();
+  return null;
+}
+
+/**
+ * Вход по вставленному токену/куке: парсим oauth_token, прописываем куку в
+ * сессию SoundCloud (как это сделал бы браузер) и проверяем профилем через /me.
+ * Бросает ошибку с человекочитаемым текстом — её показываем тостом.
+ */
+export async function loginWithToken(input: string): Promise<Profile> {
+  const token = parseTokenInput(input);
+  if (!token) {
+    throw new Error("Не похоже на токен SoundCloud: вставь oauth_token или строку Cookie");
+  }
+  try {
+    await authSession().cookies.set({
+      url: "https://soundcloud.com",
+      name: TOKEN_COOKIE,
+      value: token,
+      domain: ".soundcloud.com",
+      path: "/",
+      secure: true,
+      httpOnly: true,
+    });
+  } catch {
+    // в некоторых версиях Electron cookie.set строг к полям — не критично:
+    // токен всё равно читается из auth.json, а сессия нужна только для повторного входа
+  }
+  await writeToken(token);
+  try {
+    const profile = await fetchProfile(token);
+    if (!profile) throw new Error("пустой профиль");
+    return profile;
+  } catch (err) {
+    if (err instanceof AuthError) clearAuth();
+    throw new Error(
+      err instanceof AuthError
+        ? "SoundCloud отклонил токен: возможно, он устарел — войди через окно браузера"
+        : `Не удалось проверить токен: ${(err as Error).message}`,
+    );
+  }
+}

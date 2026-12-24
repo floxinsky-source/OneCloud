@@ -9,6 +9,7 @@ import {
   isStubTrack,
   fadeOutAndStop,
   persistSettings,
+  consumePendingResume,
 } from "../helpers";
 import type { AppStore, PlayerSlice } from "../types";
 
@@ -151,17 +152,56 @@ export const playerSlice: StateCreator<AppStore, [], [], PlayerSlice> = (set, ge
     }
     set({ queue: queue.filter((_, i) => i !== pos), index: pos < index ? index - 1 : index, current });
     persistSettings();
-    get().toast("Удалено из очереди");
+    // undo: вернуть трек на прежнее место одной кнопкой
+    const removed = queue[pos];
+    get().toast("Удалено из очереди", "success", {
+      label: "Отменить",
+      run: () => {
+        const st = get();
+        if (st.queue.some((t) => t.id === removed.id)) return;
+        const restore = [...st.queue];
+        const insertAt = Math.min(Math.max(pos, 0), restore.length);
+        restore.splice(insertAt, 0, removed);
+        let nextIndex = st.index;
+        if (insertAt <= st.index) nextIndex = st.index + 1;
+        set({ queue: restore, index: nextIndex });
+        persistSettings();
+        st.toast("Вернули в очередь", "success");
+      },
+    });
   },
 
   togglePlay: () => {
     const { current, playing } = get();
     if (!current) return;
-    if (playing) engine.pause();
-    else if (engine.id === current.id && (get().duration > 0 || get().buffering)) engine.resume();
-    else {
+    if (playing) {
+      engine.pause();
+      persistSettings();
+    } else if (engine.id === current.id && (get().duration > 0 || get().buffering)) {
+      engine.resume();
+    } else {
       void engine.play(current);
       void get().loadLyrics(current);
+      // автовозобновление после перезапуска: применяем сохранённую позицию один раз,
+      // когда поток уже открылся (engine.play выставляет длительность не мгновенно)
+      const resumeSec = consumePendingResume();
+      if (resumeSec > 0) {
+        const targetId = current.id;
+        let resumed = false;
+        const tries = [300, 700, 1200, 2000];
+        for (const delay of tries) {
+          window.setTimeout(() => {
+            const st = get();
+            if (resumed || st.current?.id !== targetId || st.duration <= 0) return;
+            if (st.position > 0.5) return; // уже успели начать с нуля — не дёргаем
+            if (resumeSec < (st.duration || Infinity)) {
+              resumed = true;
+              engine.seek(resumeSec);
+              st.toast(`Продолжаем с ${Math.floor(resumeSec / 60)}:${String(Math.floor(resumeSec % 60)).padStart(2, "0")}`, "success");
+            }
+          }, delay);
+        }
+      }
     }
   },
 

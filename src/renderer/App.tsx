@@ -5,13 +5,15 @@ import { startIslandBridge } from "./islandBridge";
 // Горячие клавиши: пробел — плей/пауза, ←/→ — ±5с, Ctrl+←/→ — пред/след,
 // L — лайк, F — полноэкранный текст, Esc — выход.
 import { AnimatePresence, motion } from "framer-motion";
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { AccountsModal } from "./components/AccountsModal";
 import { Background } from "./components/Background";
 import { CustomLyricsModal } from "./components/CustomLyricsModal";
+import { LrcEditorModal } from "./components/LrcEditorModal";
 import { LyricsPickerModal } from "./components/LyricsPickerModal";
 import { NavBar } from "./components/NavBar";
+import { OnboardingModal } from "./components/OnboardingModal";
 import { QueuePanel } from "./components/QueuePanel";
 import { TapSyncModal } from "./components/TapSyncModal";
 import { PlaylistPickerModal } from "./components/PlaylistPickerModal";
@@ -19,9 +21,11 @@ import { TrackContextMenu } from "./components/TrackContextMenu";
 import { TrackMetaModal } from "./components/TrackMetaModal";
 import { TitleBar } from "./components/TitleBar";
 import { Toaster } from "./components/Toaster";
+import { WhatsNewModal } from "./components/WhatsNewModal";
 import { HomePage } from "./pages/HomePage";
 import { PAGE_ORDER, useApp, type Page } from "./store";
 import { rgbTripleOf } from "./lib/palette";
+import { getThemePreset, themeVars } from "../shared/themePresets";
 
 const PAGE_SPRING = { type: "spring" as const, stiffness: 250, damping: 28, mass: 0.9 };
 
@@ -51,6 +55,7 @@ export function App() {
   const fullscreen = useApp((s) => s.fullscreen);
   const lyricScale = useApp((s) => s.ui.lyricScale);
   const palette = useApp((s) => s.palette);
+  const [dropping, setDropping] = useState(false);
 
   // инициализация стора: настройки, сессия, заставка (splashStatus/splashDone внутри init)
   useEffect(() => {
@@ -90,19 +95,82 @@ export function App() {
     document.documentElement.style.setProperty("--lyr-scale", String(lyricScale));
   }, [lyricScale]);
 
+  // профиль производительности и тема оформления — data-атрибуты + CSS-переменные
+  const appProfile = useApp((s) => s.ui.profile);
+  const themePreset = useApp((s) => s.ui.themePreset);
+  const accentPreset = useApp((s) => s.ui.accentPreset);
+  useEffect(() => {
+    document.documentElement.dataset.profile = appProfile;
+    document.documentElement.dataset.theme = themePreset;
+    const preset = getThemePreset(themePreset);
+    const root = document.documentElement.style;
+    // тема задаёт фон/глоу/вторичный акцент; акцент — только если пользователь не выбрал свой цвет
+    const vars = themeVars(preset, accentPreset && accentPreset !== "auto" ? accentPreset : null);
+    for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
+  }, [appProfile, themePreset, accentPreset]);
+
   // палитра обложки — CSS-переменные для акцентов (подсветка слов, кнопки, свечение)
-  const preset = useApp((s) => s.ui.accentPreset);
   useEffect(() => {
     const root = document.documentElement.style;
-    // «auto» = кроваво-красный; другой цвет можно выбрать пресетом в настройках
-    const main = preset && preset !== "auto" ? preset : "#c4000f";
+    // «auto» = кроваво-красный; пресет темы может переопределить акцент (mono/carbon)
+    const themeAcc = getThemePreset(themePreset).accent;
+    const main = accentPreset && accentPreset !== "auto" ? accentPreset : themeAcc ?? "#c4000f";
     root.setProperty("--oc-accent", main);
     root.setProperty("--oc-accent-rgb", rgbTripleOf(main));
-    root.setProperty("--oc-accent2", "#6e0008");
-    root.setProperty("--oc-accent2-rgb", "110, 0, 8");
-    root.setProperty("--oc-light", "#ff6b70");
-    root.setProperty("--oc-dark", "#140002");
-  }, [palette, preset]);
+  }, [palette, accentPreset, themePreset]);
+
+  // перетаскивание ссылок SoundCloud в окно: трек — играет, плейлист — открывается
+  const dragDepth = useRef(0);
+  useEffect(() => {
+    const SC_URL = /https:\/\/(www\.|m\.)?(soundcloud\.com|on\.soundcloud\.com)\/\S+/i;
+    const onDragEnter = (e: DragEvent): void => {
+      e.preventDefault();
+      dragDepth.current++;
+      if (Array.from(e.dataTransfer?.types ?? []).includes("text/uri-list") || Array.from(e.dataTransfer?.types ?? []).includes("text/plain")) {
+        setDropping(true);
+      }
+    };
+    const onDragOver = (e: DragEvent): void => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    };
+    const onDragLeave = (e: DragEvent): void => {
+      e.preventDefault();
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setDropping(false);
+    };
+    const onDrop = (e: DragEvent): void => {
+      e.preventDefault();
+      dragDepth.current = 0;
+      setDropping(false);
+      const raw = e.dataTransfer?.getData("text/uri-list") || e.dataTransfer?.getData("text/plain") || "";
+      const url = raw.split(/\r?\n/).find((l) => SC_URL.test(l.trim()))?.trim();
+      if (!url) return;
+      const st = useApp.getState();
+      void api()
+        .resolve(url)
+        .then((res) => {
+          if (res.type === "track") {
+            st.playTrack(res.track);
+            st.toast(`Играем: ${res.track.title}`, "success");
+          } else {
+            void st.playPlaylist(res.playlist);
+            st.toast(`Плейлист: ${res.playlist.title}`, "success");
+          }
+        })
+        .catch((err: Error) => st.toast(`Не удалось распознать ссылку: ${err.message}`, "error"));
+    };
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -209,6 +277,12 @@ export function App() {
       if (e.key === "Escape") {
         if (st.menu) st.closeMenu();
         else if (st.fullscreen) st.setFullscreen(false);
+        else if (st.lrcEditorOpen) st.closeLrcEditor();
+        else if (st.onboardingOpen) {
+          // онбординг закрывается только своей кнопкой/пропуском, Esc — как «Пропустить»
+          void st.closeOnboarding();
+          st.setUi({ onboardingDone: true });
+        } else if (st.whatsNewOpen) st.closeWhatsNew();
         else if (st.metaFor != null) st.closeMetaModal();
         else if (st.queueOpen) st.toggleQueue();
         else if (st.customModal != null) st.closeCustomModal();
@@ -225,7 +299,10 @@ export function App() {
   }, []);
 
   return (
-    <div className="h-full flex flex-col">
+    <div
+      className="h-full flex flex-col"
+      style={{ background: "var(--oc-bg, #050505)" }}
+    >
       <Background />
       <TitleBar />
       <NavBar />
@@ -254,11 +331,24 @@ export function App() {
       <LyricsPickerModal />
       <HelpModal />
       <TapSyncModal />
+      <LrcEditorModal />
       <PlaylistPickerModal />
       <TrackMetaModal />
       <TrackContextMenu />
       <AccountsModal />
+      <OnboardingModal />
+      <WhatsNewModal />
       <Toaster />
+
+      {/* подсветка при перетаскивании ссылки SoundCloud в окно */}
+      {dropping && (
+        <div className="fixed inset-0 z-[85] pointer-events-none flex items-center justify-center">
+          <div className="absolute inset-0 border-2 border-dashed border-[rgba(var(--oc-accent-rgb,225,6,19),0.7)] bg-[rgba(var(--oc-accent-rgb,225,6,19),0.08)] rounded-none" />
+          <div className="relative px-6 py-4 rounded-2xl bg-[#0e0e10]/95 border border-[rgba(var(--oc-accent-rgb,225,6,19),0.6)] text-[14px] font-bold text-white shadow-[0_10px_36px_rgba(0,0,0,0.6)]">
+            Отпусти — играем ссылку SoundCloud
+          </div>
+        </div>
+      )}
     </div>
   );
 }

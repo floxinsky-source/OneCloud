@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { useApp } from "../store";
 import { FxPanel } from "./FxPanel";
-import { EditIcon, EyeIcon, EyeOffIcon, LangIcon, ListPlusIcon, LyricsToolsIcon, SlidersIcon, TimerIcon, UndoIcon } from "./Icons";
+import { DownloadIcon, EditIcon, EyeIcon, EyeOffIcon, LangIcon, ListPlusIcon, LyricsToolsIcon, SlidersIcon, TimerIcon, UndoIcon } from "./Icons";
 import type { UiSettings } from "../../shared/types";
 
 const POP_W = 318;
@@ -35,6 +35,13 @@ const SCENES: { key: UiSettings["vizScene"]; label: string; hint: string }[] = [
   { key: "rings", label: "Кольцо", hint: "Спектр вокруг обложки и волны от баса" },
   { key: "embers", label: "Искры", hint: "Светлячки поднимаются в такт музыке" },
   { key: "rays", label: "Лучи", hint: "Световые лучи и пылинки в них" },
+];
+
+/** Фон полноэкранного режима. */
+const FS_BGS: { key: UiSettings["fsBg"]; label: string; hint: string }[] = [
+  { key: "blood", label: "Кровавый", hint: "Фирменный кроваво-красный, как по умолчанию" },
+  { key: "cover", label: "Обложка", hint: "Цвета фона берутся из обложки трека" },
+  { key: "black", label: "Чёрный", hint: "Чистый чёрный фон, без пятен" },
 ];
 
 /** Что добавляется в окошко в полноэкранном режиме (всё, что раньше было кнопками сверху). */
@@ -97,10 +104,14 @@ export function LyricsTools({
   const scene = useApp((s) => s.ui.vizScene);
   const intensity = useApp((s) => s.ui.vizIntensity);
   const translateOn = useApp((s) => s.ui.translateOn);
+  const fsBg = useApp((s) => s.ui.fsBg);
+  const fsBlobs = useApp((s) => s.ui.fsBlobs);
+  const fsGrain = useApp((s) => s.ui.fsGrain);
   const fx = useApp((s) => s.ui.fx);
   const openPicker = useApp((s) => s.openLyricsPicker);
   const openTapSync = useApp((s) => s.openTapSync);
   const openCustom = useApp((s) => s.openCustomModal);
+  const openLrcEditor = useApp((s) => s.openLrcEditor);
   const info = useInfoLine();
   const hasTimings = lyrics?.kind === "synced" || lyrics?.kind === "estimated";
 
@@ -248,6 +259,40 @@ export function LyricsTools({
                     <span className="text-[11.5px] text-white/80 tabular-nums w-9 text-right">{Math.round(intensity * 100)}%</span>
                   </div>
 
+                  <div className="lyr-pop-title">Фон</div>
+                  <div className="grid grid-cols-3 gap-1.5 mb-1.5">
+                    {FS_BGS.map((b) => (
+                      <button
+                        key={b.key}
+                        type="button"
+                        title={b.hint}
+                        className={`lyr-chip ${fsBg === b.key ? "is-on" : ""}`}
+                        onClick={() => setUi({ fsBg: b.key })}
+                      >
+                        {b.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="text-[11px] text-white/35 px-0.5 mb-1.5 min-h-[14px]">{FS_BGS.find((b) => b.key === fsBg)?.hint}</div>
+                  <div className="grid grid-cols-2 gap-1.5 mb-3.5">
+                    <button
+                      type="button"
+                      title="Анимированные пятна цвета фона (в «Чёрном» не показываются)"
+                      className={`lyr-chip ${fsBlobs && fsBg !== "black" ? "is-on" : ""}`}
+                      onClick={() => setUi({ fsBlobs: !fsBlobs })}
+                    >
+                      Пятна
+                    </button>
+                    <button
+                      type="button"
+                      title="Зерно и виньетка поверх фона"
+                      className={`lyr-chip ${fsGrain ? "is-on" : ""}`}
+                      onClick={() => setUi({ fsGrain: !fsGrain })}
+                    >
+                      Зерно
+                    </button>
+                  </div>
+
                   <div className="lyr-pop-title">Показ</div>
                   <div className="grid grid-cols-3 gap-1.5 mb-3.5">
                     <button
@@ -384,6 +429,12 @@ export function LyricsTools({
                     <TimerIcon size={16} />
                   </span>
                   Создать тайминги вручную
+                </button>
+                <button type="button" className="lyr-row" onClick={act(openLrcEditor)}>
+                  <span className="lyr-row-ic">
+                    <DownloadIcon size={16} />
+                  </span>
+                  LRC-редактор (подгонка + экспорт)
                 </button>
                 <button type="button" className="lyr-row" onClick={act(openCustom)}>
                   <span className="lyr-row-ic">

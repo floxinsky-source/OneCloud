@@ -1,12 +1,15 @@
-// Полноэкранный режим в цветах обложки: слева крупная квадратная обложка со свечением
-// цвета палитры и отражением, справа текст. Фон — анимированный градиент-меш из 2-3
-// пятен палитры (только transform-анимации — без нагрузки на композитор), зерно и
-// виньетка сверху. Режимы текста: Караоке / Кино / Минимал (запоминаются).
+// Полноэкранный режим: фон настраивается (ui.fsBg) — «Кровавый» (по умолчанию, фирменный
+// красный независимо от обложки), «Под обложку» (цвета из палитры обложки) и «Чёрный»
+// (чистый фон без пятен). Пятна-меш и зерно/виньетка отключаются по ui.fsBlobs / ui.fsGrain.
+// Слева крупная квадратная обложка со свечением цвета палитры и отражением, справа текст.
+// Фон — анимированный градиент-меш из 2-3 пятен (только transform-анимации — без нагрузки
+// на композитор). Режимы текста: Караоке / Кино / Минимал (запоминаются).
 // Управление прячется через 3с без движения мыши с fade; курсор тоже.
 import { AnimatePresence, motion } from "framer-motion";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../store";
 import { formatTime } from "../lib/format";
+import { BRAND_RED } from "../lib/paletteColor";
 import { Cover } from "./Cover";
 import { Equalizer } from "./Equalizer";
 import { KinoLyrics, SyncedLyrics } from "./SyncedLyrics";
@@ -77,6 +80,22 @@ export function FullscreenLyrics() {
   const visualizerOn = useApp((s) => s.ui.visualizer);
   const vizScene = useApp((s) => s.ui.vizScene);
   const vizIntensity = useApp((s) => s.ui.vizIntensity);
+  const fsBg = useApp((s) => s.ui.fsBg);
+  const fsBlobs = useApp((s) => s.ui.fsBlobs);
+  const fsGrain = useApp((s) => s.ui.fsGrain);
+
+  /**
+   * Эффективная палитра полноэкранного режима: «blood» — фирменный кроваво-красный
+   * независимо от обложки (как на скрине), «cover» — цвета обложки, «black» — фон
+   * чисто чёрный (акцент для кнопок/визуализатора остаётся от обложки/темы).
+   */
+  const eff = useMemo(() => {
+    if (fsBg === "blood") return { ...BRAND_RED, dark: "rgb(12, 2, 5)" };
+    if (fsBg === "black") return { ...palette, dark: "rgb(0, 0, 0)" };
+    return palette;
+  }, [fsBg, palette]);
+  // пятна рисуются по настройке; в «Чёрном» их нет вообще (чистый фон)
+  const blobsOn = fsBlobs && fsBg !== "black";
 
   return (
     <motion.div
@@ -89,65 +108,71 @@ export function FullscreenLyrics() {
       exit={{ opacity: 0, scale: 0.96, filter: "blur(16px)" }}
       transition={spring}
     >
-      {/* фон: чёрный + анимированный меш из цветов обложки (пятна плывут transform-ом) */}
-      <div className="absolute inset-0" style={{ background: palette.dark }} />
-      <div
-        className="fs-blob absolute rounded-full"
-        style={{
-          width: 760,
-          height: 640,
-          left: "-6%",
-          top: "-10%",
-          background: `radial-gradient(circle 360px at center, ${palette.accent} 0%, transparent 100%)`,
-          opacity: "calc(0.3 + var(--oc-beat, 0) * 0.35)",
-          animation: "fsBlobA 26s ease-in-out infinite alternate",
-          transition: "background 1.2s ease",
-        }}
-      />
-      <div
-        className="fs-blob absolute rounded-full"
-        style={{
-          width: 640,
-          height: 560,
-          right: "-8%",
-          bottom: "-14%",
-          background: `radial-gradient(circle 300px at center, ${palette.accent2} 0%, transparent 100%)`,
-          opacity: "calc(0.22 + var(--oc-beat, 0) * 0.35)",
-          animation: "fsBlobB 32s ease-in-out infinite alternate",
-          transition: "background 1.2s ease",
-        }}
-      />
-      <div
-        className="fs-blob absolute rounded-full"
-        style={{
-          width: 520,
-          height: 520,
-          left: "38%",
-          bottom: "-24%",
-          background: `radial-gradient(circle 260px at center, ${palette.mid} 0%, transparent 100%)`,
-          opacity: "calc(0.36 + var(--oc-beat, 0) * 0.4)",
-          animation: "fsBlobC 38s ease-in-out infinite alternate",
-          transition: "background 1.2s ease",
-        }}
-      />
-      {/* визуализатор в цветах обложки (пульс и частицы в такт музыке) */}
+      {/* фон: чёрный + анимированный меш из цветов (пятна плывут transform-ом);
+          цвет фона и пятна зависят от ui.fsBg («Кровавый» / «Под обложку» / «Чёрный») */}
+      <div className="absolute inset-0" style={{ background: eff.dark }} />
+      {blobsOn && (
+        <>
+          <div
+            className="fs-blob absolute rounded-full"
+            style={{
+              width: 760,
+              height: 640,
+              left: "-6%",
+              top: "-10%",
+              background: `radial-gradient(circle 360px at center, ${eff.accent} 0%, transparent 100%)`,
+              opacity: "calc(0.3 + var(--oc-beat, 0) * 0.35)",
+              animation: "fsBlobA 26s ease-in-out infinite alternate",
+              transition: "background 1.2s ease",
+            }}
+          />
+          <div
+            className="fs-blob absolute rounded-full"
+            style={{
+              width: 640,
+              height: 560,
+              right: "-8%",
+              bottom: "-14%",
+              background: `radial-gradient(circle 300px at center, ${eff.accent2} 0%, transparent 100%)`,
+              opacity: "calc(0.22 + var(--oc-beat, 0) * 0.35)",
+              animation: "fsBlobB 32s ease-in-out infinite alternate",
+              transition: "background 1.2s ease",
+            }}
+          />
+          <div
+            className="fs-blob absolute rounded-full"
+            style={{
+              width: 520,
+              height: 520,
+              left: "38%",
+              bottom: "-24%",
+              background: `radial-gradient(circle 260px at center, ${eff.mid} 0%, transparent 100%)`,
+              opacity: "calc(0.36 + var(--oc-beat, 0) * 0.4)",
+              animation: "fsBlobC 38s ease-in-out infinite alternate",
+              transition: "background 1.2s ease",
+            }}
+          />
+        </>
+      )}
+      {/* визуализатор в цветах фона/обложки (пульс и частицы в такт музыке) */}
       {visualizerOn && (
         <div className="absolute inset-0 z-[5]">
           <Visualizer
-            colors={[palette.accent, palette.accent2, palette.light]}
+            colors={[eff.accent, eff.accent2, eff.light]}
             scene={vizScene}
             intensity={vizIntensity}
             anchor={mediaOn && !focusOn ? "cover" : "center"}
           />
         </div>
       )}
-      {/* зерно */}
-      <div className="fs-grain absolute inset-0 pointer-events-none" />
-      {/* виньетка */}
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{ background: "radial-gradient(125% 125% at 50% 42%, transparent 52%, rgba(0,0,0,0.78) 100%)" }}
-      />
+      {/* зерно и виньетка — отключаются в настройках полноэкранного режима */}
+      {fsGrain && <div className="fs-grain absolute inset-0 pointer-events-none" />}
+      {fsGrain && (
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{ background: "radial-gradient(125% 125% at 50% 42%, transparent 52%, rgba(0,0,0,0.78) 100%)" }}
+        />
+      )}
 
       {/* верхняя строка: трек, бейджи, режим текста, сдвиг синхронизации, выход */}
       <AnimatePresence>
@@ -200,11 +225,11 @@ export function FullscreenLyrics() {
                 className="relative w-full max-w-full flex items-center justify-center"
                 style={{ transform: "scale(calc(1 + var(--oc-beat, 0) * 0.04))", willChange: "transform" }}
               >
-                {/* свечение цвета обложки позади */}
+                {/* свечение цвета фона позади */}
                 <div
                   className="absolute w-[110%] h-[110%] rounded-full pointer-events-none"
                   style={{
-                    background: `radial-gradient(circle 55% at center, ${palette.accent} 0%, transparent 100%)`,
+                    background: `radial-gradient(circle 55% at center, ${eff.accent} 0%, transparent 100%)`,
                     opacity: "calc(0.34 + var(--oc-beat, 0) * 0.5)",
                     filter: "blur(38px)",
                     transition: "background 1.2s ease",
@@ -327,7 +352,7 @@ export function FullscreenLyrics() {
                 type="button"
                 className="w-14 h-14 rounded-full flex items-center justify-center text-white"
                 style={{
-                  background: `linear-gradient(135deg, ${palette.accent}, ${palette.mid})`,
+                  background: `linear-gradient(135deg, ${eff.accent}, ${eff.mid})`,
                   boxShadow: `0 6px 24px rgba(var(--oc-accent-rgb, 225, 6, 19), 0.5)`,
                   transition: "background 1.2s ease",
                 }}

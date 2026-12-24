@@ -1,4 +1,6 @@
 // Общие типы данных SoundCloud / текстов / настроек (используются в main, preload и renderer)
+import type { PerfProfile } from "./profiles";
+import type { ThemePresetId } from "./themePresets";
 
 export interface ScUser {
   id: number;
@@ -288,6 +290,32 @@ export interface UiSettings {
   autostart: boolean;
   /** глобальная горячая клавиша показать/скрыть окно (акселератор Electron) */
   toggleHotkey: string;
+  /** профиль производительности (Classic / Lite / Ultra-Lite) */
+  profile: PerfProfile;
+  /** пресет темы оформления (Blood Red / AMOLED Pure / …) */
+  themePreset: ThemePresetId;
+  /** реактивный акцент: пульс обложки/прогресса в такт басу */
+  accentPulse: boolean;
+  /** фон полноэкранного режима: кроваво-красный (по умолчанию) / под обложку / чёрный */
+  fsBg: "blood" | "cover" | "black";
+  /** анимированные пятна-«меш» на фоне полноэкранного режима */
+  fsBlobs: boolean;
+  /** зерно и виньетка поверх фона полноэкранного режима */
+  fsGrain: boolean;
+  /** строка песни в динамике-айленде (одна строка, с фейдом) */
+  islandLyric: boolean;
+  /** продолжать с места остановки после перезапуска приложения */
+  autoResume: boolean;
+  /** онбординг-визард уже пройден */
+  onboardingDone: boolean;
+  /** Discord Rich Presence включён */
+  discordOn: boolean;
+  /** Client ID Discord-приложения (создаётся на discord.com/developers) */
+  discordClientId: string;
+  /** глобальные хоткеи: лайк / след. / пред. трек (акселераторы Electron) */
+  likeHotkey: string;
+  nextHotkey: string;
+  prevHotkey: string;
 }
 
 export const DEFAULT_UI: UiSettings = {
@@ -313,6 +341,20 @@ export const DEFAULT_UI: UiSettings = {
   telegramAuto: false,
   autostart: false,
   toggleHotkey: "Control+Alt+O",
+  profile: "classic",
+  themePreset: "blood",
+  accentPulse: true,
+  fsBg: "blood",
+  fsBlobs: true,
+  fsGrain: true,
+  islandLyric: true,
+  autoResume: true,
+  onboardingDone: false,
+  discordOn: false,
+  discordClientId: "",
+  likeHotkey: "Alt+Shift+L",
+  nextHotkey: "Alt+Shift+N",
+  prevHotkey: "Alt+Shift+P",
 };
 
 export interface Settings {
@@ -328,6 +370,21 @@ export interface Settings {
   lyricOffsets: Record<string, number>;
   /** локальная история прослушиваний (SoundCloud пишет только официальные клиенты) */
   localHistory?: ScTrack[];
+  /** позиция в треке при последнем сохранении, секунды (автовозобновление после перезапуска) */
+  lastPos?: number;
+}
+
+/** Кандидат «поиска песни по строчке текста» (LRCLIB). */
+export interface LineSearchResult {
+  title: string;
+  artist: string;
+  album: string | null;
+  /** длительность в секундах, 0 — неизвестна */
+  duration: number;
+  /** есть синхронный LRC */
+  synced: boolean;
+  /** первые строки найденного текста (превью совпадения) */
+  preview: string[];
 }
 
 export type ResolveResult =

@@ -22,6 +22,8 @@ export interface Toast {
   id: number;
   text: string;
   kind: "info" | "error" | "success";
+  /** кнопка действия в тосте (например «Отменить» для undo) */
+  action?: { label: string; run: () => void };
 }
 
 export type Page =
@@ -89,14 +91,23 @@ export interface ShellSlice {
   helpOpen: boolean;
   /** таймер сна: off / N минут / до конца трека */
   sleepMode: "off" | "15" | "30" | "60" | "end";
+  /** онбординг-визард (первый запуск или повтор из настроек) */
+  onboardingOpen: boolean;
+  /** модалка «Что нового» после обновления */
+  whatsNewOpen: boolean;
 
-  toast: (text: string, kind?: Toast["kind"]) => void;
+  toast: (text: string, kind?: Toast["kind"], action?: Toast["action"]) => void;
   dropToast: (id: number) => void;
   init: () => Promise<void>;
   setFullscreen: (on: boolean) => void;
   setUi: (patch: Partial<UiSettings>) => void;
   toggleQueue: () => void;
   toggleHelp: () => void;
+  /** повторно показать онбординг (кнопка в настройках) */
+  startOnboarding: () => void;
+  closeOnboarding: () => void;
+  openWhatsNew: () => void;
+  closeWhatsNew: () => void;
   openMenu: (x: number, y: number, track: ScTrack, list?: ScTrack[]) => void;
   closeMenu: () => void;
   openPicker: (track: ScTrack) => void;
@@ -268,6 +279,8 @@ export interface LyricsSlice {
   tapSyncOpen: boolean;
   /** модалка «Не тот текст?» */
   lyricsPickerOpen: boolean;
+  /** полный LRC-редактор */
+  lrcEditorOpen: boolean;
 
   loadLyrics: (track: ScTrack, force?: boolean) => Promise<void>;
   shiftLyrics: (delta: number) => void;
@@ -280,6 +293,9 @@ export interface LyricsSlice {
   closeTapSync: () => void;
   openLyricsPicker: () => void;
   closeLyricsPicker: () => void;
+  /** полный LRC-редактор */
+  openLrcEditor: () => void;
+  closeLrcEditor: () => void;
   /** применить кандидата из модалки «Не тот текст?» */
   applyLyricsPick: (key: string) => Promise<void>;
   /** пометить: у текущего трека нет текста */

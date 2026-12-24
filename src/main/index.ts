@@ -2,10 +2,12 @@
 // медиа-клавиши клавиатуры (globalShortcut), CORS-заголовки для аудио-CDN,
 // системные медиа-панели Windows (SMTC через MediaSessionService) и системный трей.
 import { app, globalShortcut, ipcMain, session, shell } from "electron";
+import os from "node:os";
 import { IPC } from "../shared/ipc";
 import type { SearchType, Settings, TrackMeta } from "../shared/types";
 import type { ImportTrackItem, LocalPlaylist } from "../shared/types";
 import * as auth from "./auth";
+import * as discord from "./discord";
 import { fetchSpotifyPlaylist, fetchYandexPlaylist, fetchYoutubePlaylist, matchOne, parseImportFile } from "./import";
 import * as services from "./services";
 import type { ServiceId } from "../shared/types";
@@ -17,6 +19,7 @@ import {
   getLyrics,
   markNoLyrics,
   saveCustomLyrics,
+  searchLyricsByLine,
   searchLyricsCandidates,
 } from "./lyrics";
 import { runLyricsSelfTests } from "../shared/lyricsMatch";
@@ -78,6 +81,12 @@ if (!gotLock) {
 
   app.on("will-quit", () => {
     globalShortcut.unregisterAll();
+    // статус Discord чистим при выходе (если успеет — pipe уже умирает вместе с нами)
+    try {
+      discord.applyDiscordSettings({ on: false, clientId: "" });
+    } catch {
+      // не критично
+    }
   });
 
   app.on("window-all-closed", () => {
@@ -126,7 +135,7 @@ async function bootstrap(): Promise<void> {
 
 /** Медиа-клавиши клавиатуры: плей/пауза, следующий/предыдущий трек. */
 function registerMediaKeys(): void {
-  const send = (cmd: "toggle" | "next" | "prev") => () => {
+  const send = (cmd: "toggle" | "next" | "prev" | "like") => () => {
     getMainWindow()?.webContents.send(IPC.media, cmd);
   };
   const bindings: [string, () => void][] = [
@@ -191,11 +200,13 @@ function installWebRequests(): void {
   });
 }
 
-// ---------- автозапуск и горячая клавиша окна ----------
+// ---------- автозапуск, горячие клавиши и Discord ----------
 
 let toggleAccel: string | null = null;
+/** зарегистрированные глобальные хоткеи (лайк/next/prev) — пере-регистрируются при сохранении настроек */
+let extraHotkeys: { accel: string; cmd: "like" | "next" | "prev" }[] = [];
 
-/** Читает settings.json и применяет автозапуск + глобальную горячую клавишу окна. */
+/** Читает settings.json и применяет автозапуск, глобальные хоткеи, Discord. */
 function applyStartupSettings(): void {
   const s = readJson<Settings | null>("settings", null);
   try {
@@ -224,6 +235,40 @@ function applyStartupSettings(): void {
     }
   } catch (err) {
     console.log(`[startup] горячая клавиша не занялась: ${(err as Error).message}`);
+  }
+
+  // глобальные хоткеи лайка/треков: работают из любой программы, как медиаклавиши
+  try {
+    for (const h of extraHotkeys) globalShortcut.unregister(h.accel);
+    extraHotkeys = [];
+    const candidates: ["like" | "next" | "prev", string][] = [
+      ["like", (s?.ui?.likeHotkey ?? "").trim()],
+      ["next", (s?.ui?.nextHotkey ?? "").trim()],
+      ["prev", (s?.ui?.prevHotkey ?? "").trim()],
+    ];
+    const seen = new Set<string>();
+    for (const [cmd, accel] of candidates) {
+      if (!accel || seen.has(accel)) continue;
+      seen.add(accel);
+      try {
+        globalShortcut.register(accel, () => getMainWindow()?.webContents.send(IPC.media, cmd));
+        extraHotkeys.push({ accel, cmd });
+      } catch {
+        // комбинация занята другой программой — просто не регистрируем
+      }
+    }
+    if (extraHotkeys.length) {
+      console.log(`[startup] глобальные хоткеи: ${extraHotkeys.map((h) => `${h.accel}=${h.cmd}`).join(", ")}`);
+    }
+  } catch (err) {
+    console.log(`[startup] хоткеи не применились: ${(err as Error).message}`);
+  }
+
+  // Discord Rich Presence (если включён и есть Client ID)
+  try {
+    discord.applyDiscordSettings({ on: Boolean(s?.ui?.discordOn), clientId: String(s?.ui?.discordClientId ?? "") });
+  } catch (err) {
+    console.log(`[discord] настройки не применились: ${(err as Error).message}`);
   }
 }
 
@@ -297,6 +342,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.lyricsClearCache, () => clearLyricsCache());
   ipcMain.handle(IPC.lyricsGeniusStatus, () => genius.getGeniusStatus());
   ipcMain.handle(IPC.lyricsGeniusSave, (_e, token?: string) => genius.saveGeniusToken(token));
+  ipcMain.handle(IPC.lyricsByLine, (_e, line: string) => searchLyricsByLine(String(line ?? "")));
+  ipcMain.handle(IPC.authToken, (_e, input: string) => auth.loginWithToken(String(input ?? "")));
+  ipcMain.handle(IPC.sysMem, () => os.totalmem());
 
   // Локальные плейлисты и импорт
   ipcMain.handle(IPC.lpLoad, () => readJson<LocalPlaylist[]>("localPlaylists", []));
@@ -360,6 +408,23 @@ function registerIpc(): void {
   ipcMain.handle(IPC.telegramSave, (_e, config: { botToken?: string; chatId?: string }) =>
     telegram.saveTelegram(config?.botToken, config?.chatId),
   );
+
+  // Discord: состояние плеера присылает renderer (islandBridge-стиль, раз в 0.5с)
+  ipcMain.on("discord:state", (_e, payload) => {
+    try {
+      if (payload && typeof payload === "object") {
+        discord.updateFromTrack(
+          (payload as { track?: import("../shared/types").ScTrack | null }).track ?? null,
+          Boolean((payload as { playing?: boolean }).playing),
+          Number((payload as { positionSec?: number }).positionSec ?? 0),
+        );
+      } else {
+        discord.updateFromTrack(null, false, 0);
+      }
+    } catch {
+      // кривой payload — молча
+    }
+  });
 
   // Настройки: сохранение также переприменяет автозапуск и горячую клавишу
   ipcMain.handle(IPC.settingsLoad, () => readJson<Settings | null>("settings", null));

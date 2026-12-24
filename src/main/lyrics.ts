@@ -14,6 +14,7 @@ import type {
   LyricsResult,
   LyricsSource,
   RemoteTrack,
+  LineSearchResult,
 } from "../shared/types";
 import { estimateSynced, parseLrc, plainToLines, polishTimings } from "../shared/lrc";
 import {
@@ -520,4 +521,52 @@ export async function saveCustomLyrics(trackId: number, text: string, title?: st
 export function clearLyricsCache(): void {
   writeJson("lyricsCache", {});
   console.log("[lyrics] кэш текстов очищен");
+}
+
+// ---------- поиск песни по строчке из текста ----------
+
+const MIN_LINE_CHARS = 8;
+
+/** Нормализация строки: сносим кавычки/пунктуацию по краям, сжимаем пробелы. */
+function normalizeLine(raw: string): string {
+  return raw
+    .replace(/["«»'’`]+/g, " ")
+    .replace(/[.,!?;:…]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Поиск песни по строчке из текста (LRCLIB /api/search?q=…).
+ * Название трека и исполнитель берутся из найденной записи — дальше пользователь
+ * запускает обычный поиск по ним на SoundCloud. Топ-10 кандидатов.
+ */
+export async function searchLyricsByLine(raw: string): Promise<LineSearchResult[]> {
+  const line = normalizeLine(String(raw ?? ""));
+  if (line.length < MIN_LINE_CHARS || line.split(" ").filter(Boolean).length < 2) return [];
+  const url = `${LRCLIB_SEARCH}?q=${encodeURIComponent(line)}`;
+  const found = await lrclibFetch(url);
+  if (!found || !Array.isArray(found)) return [];
+  const out: LineSearchResult[] = [];
+  for (const t of found) {
+    const title = (t.trackName ?? t.name ?? "").trim();
+    const artist = (t.artistName ?? "").trim();
+    if (!title || !artist) continue;
+    // превью совпадения: до трёх непустых строк найденного текста
+    const plainLines = (t.plainLyrics ?? "")
+      .split(/\r?\n/)
+      .map((s: string) => s.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    out.push({
+      title,
+      artist,
+      album: t.albumName ?? null,
+      duration: t.duration ?? 0,
+      synced: Boolean(t.syncedLyrics),
+      preview: plainLines,
+    });
+    if (out.length >= 10) break;
+  }
+  return out;
 }

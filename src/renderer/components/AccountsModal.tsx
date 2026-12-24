@@ -1,9 +1,10 @@
-// «Аккаунты и сервисы»: выбор, куда войти — SoundCloud, Spotify, Яндекс Музыка, YouTube.
-// Открывается при первом запуске (режим welcome), по кнопке «Войти» и из настроек.
-// Музыка играет через SoundCloud; плейлисты из остальных сервисов переносятся в ваши
-// плейлисты (вкладка «Аккаунты» в «Импорте»). У Spotify нужен собственный Client ID.
+// «Аккаунты и сервисы»: выбор, куда войти — SoundCloud (окно или по вставленному токену/куке),
+// Spotify, Яндекс Музыка, YouTube. Открывается при первом запуске (режим welcome),
+// по кнопке «Войти» и из настроек. Музыка играет через SoundCloud; плейлисты из остальных
+// сервисов переносятся в ваши плейлисты (вкладка «Аккаунты» в «Импорте»). У Spotify нужен собственный Client ID.
 import { AnimatePresence, motion } from "framer-motion";
 import { useState } from "react";
+import { api } from "../api";
 import { useApp } from "../store";
 import { CloseIcon, Spinner } from "./Icons";
 import type { ServiceId, ServiceStatus } from "../../shared/types";
@@ -37,6 +38,10 @@ export function AccountsModal() {
   const [busy, setBusy] = useState<ServiceId | null>(null);
   const [clientId, setClientId] = useState("");
   const [spOpen, setSpOpen] = useState(false);
+  // вход по куке: вставка oauth_token / строки Cookie (распарсится в main)
+  const [tokenOpen, setTokenOpen] = useState(false);
+  const [tokenInput, setTokenInput] = useState("");
+  const [tokenBusy, setTokenBusy] = useState(false);
 
   const statusOf = (id: ServiceId): ServiceStatus | undefined => services.find((s) => s.id === id);
   const anyConnected = services.some((s) => s.connected);
@@ -171,6 +176,54 @@ export function AccountsModal() {
                           <li>Скопируйте Client ID сюда и нажмите «Подключить».</li>
                         </ol>
                       </div>
+                    )}
+                    {m.id === "soundcloud" && !connected && tokenOpen && (
+                      <div className="mt-3 pt-3 border-t border-white/[0.08] flex flex-col gap-2">
+                        <textarea
+                          className="w-full resize-none rounded-xl bg-white/[0.06] border border-white/[0.12] px-3.5 py-2.5 text-[12px] font-mono outline-none focus:border-[rgba(var(--oc-accent-rgb,225,6,19),0.6)] transition"
+                          rows={2}
+                          placeholder="oauth_token=… или полная строка Cookie из браузера"
+                          value={tokenInput}
+                          onChange={(e) => setTokenInput(e.target.value)}
+                          spellCheck={false}
+                        />
+                        <div className="flex items-center gap-2">
+                          <button
+                            className="px-4 h-9 rounded-xl text-[12.5px] font-bold text-white bg-[rgba(var(--oc-accent-rgb,225,6,19),0.85)] hover:bg-[rgb(var(--oc-accent-rgb,225,6,19))] transition flex items-center gap-2 disabled:opacity-60"
+                            disabled={tokenBusy || !tokenInput.trim()}
+                            onClick={() => {
+                              setTokenBusy(true);
+                              void api()
+                                .loginWithToken(tokenInput)
+                                .then((p) => {
+                                  useApp.setState({ profile: p });
+                                  void useApp.getState().loadLikes().catch(() => undefined);
+                                  void useApp.getState().loadPlaylists().catch(() => undefined);
+                                  useApp.getState().toast(`Вход выполнен: ${p.username}`, "success");
+                                  setTokenOpen(false);
+                                  setTokenInput("");
+                                })
+                                .catch((err: Error) => useApp.getState().toast(err.message, "error"))
+                                .finally(() => setTokenBusy(false));
+                            }}
+                          >
+                            {tokenBusy && <Spinner size={13} />}
+                            Войти по токену
+                          </button>
+                          <span className="text-[11px] text-white/40 leading-snug">
+                            Скопируй cookie oauth_token со страницы soundcloud.com в браузере (F12 → Application → Cookies)
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {m.id === "soundcloud" && !connected && !tokenOpen && (
+                      <button
+                        className="mt-3 pt-3 border-t border-white/[0.08] w-full text-left text-[11.5px] font-semibold text-white/45 hover:text-white/80 transition"
+                        onClick={() => setTokenOpen(true)}
+                      >
+                        Войти по куке / токену →
+                      </button>
                     )}
                   </div>
                 );

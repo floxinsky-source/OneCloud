@@ -42,11 +42,11 @@ interface MiscStore {
   historyPath?: string;
   /** маршрут плейлистов */
   playlistsPath?: string;
-  /** рабочий способ постановки лайка: track_likes | urn | favorites */
+  /** рабочий способ постановки лайка: track_likes | me_track_likes | track_likes_post */
   likeToggle?: string;
   /** рабочий путь создания плейлиста: playlists | me_playlists */
   playlistCreate?: string;
-  /** рабочий путь добавления трека: tracks_endpoint | patch */
+  /** рабочая форма тела PUT playlists/{id}: full_objects (как веб-клиент) | urns */
   playlistAdd?: string;
 }
 
@@ -126,6 +126,12 @@ async function authedFetch(pathOrUrl: string, init?: { method?: string; body?: u
   let url = url0;
   if (!url.includes("client_id=")) {
     url += (url.includes("?") ? "&" : "?") + `client_id=${clientId}`;
+  }
+  // веб-клиент SoundCloud всегда передаёт oauth_token в query — некоторые маршруты api-v2
+  // (особенно запись: PUT/POST/DELETE) принимают токен только в таком виде;
+  // Authorization-заголовок оставляем для совместимости, дублирование безвредно
+  if (!url.includes("oauth_token=")) {
+    url += `&oauth_token=${encodeURIComponent(token)}`;
   }
   const res = await fetch(url, {
     method: init?.method ?? "GET",
@@ -403,6 +409,77 @@ export async function getRelated(trackId: number): Promise<ScTrack[]> {
 }
 
 // ---------- запись плейлистов (недокументированные пути api-v2) ----------
+// Карта маршрутов веб-клиента SoundCloud (asset-скрипты soundcloud.com):
+//   soundLikesCreate: {method:"put", path:"users/:userId/track_likes/:id"}
+//   playlistUpdate:   {method:"put", path:"playlists/:id"}   — ПОЛНЫЙ ресурс плейлиста
+//   playlistCreate:   {method:"post", path:"playlists"}
+// Маршрутов playlists/:id/tracks и likes/tracks/{urn} НЕ существует — запросы на них
+// дают 404 (именно поэтому лайки и «добавить в плейлист» раньше не работали).
+
+/** urn по сырому объекту трека (частичные объекты из плейлистов без urn тоже валидны). */
+export function trackUrnOf(t: unknown): string | null {
+  const x = t as { urn?: unknown; id?: unknown } | null;
+  if (typeof x?.urn === "string" && x.urn) return x.urn;
+  const id = Number(x?.id);
+  return Number.isFinite(id) && id > 0 ? `soundcloud:tracks:${id}` : null;
+}
+
+export type PlaylistForm = "full_objects" | "urns";
+
+/** Порядок форм тела PUT: рабочая форма из misc первой. */
+function playlistFormOrder(savedForm?: string): PlaylistForm[] {
+  return savedForm === "urns" ? ["urns", "full_objects"] : ["full_objects", "urns"];
+}
+
+/**
+ * Две формы тела PUT playlists/{id}: объекты треков (как отправляет веб-клиент)
+ * и urn-строки (на случай строгой валидации). Порядок — рабочая форма из misc первой.
+ * Сырые объекты/urn добавляемого трека кладём в конец, если его там ещё нет.
+ */
+export function buildPlaylistTrackForms(
+  rawTracks: unknown[],
+  rawTrack: unknown,
+  savedForm?: string,
+): { form: PlaylistForm; tracks: unknown[] }[] {
+  const newUrn = trackUrnOf(rawTrack);
+  const existingUrns = rawTracks.map(trackUrnOf).filter((u): u is string => Boolean(u));
+  const duplicate = newUrn != null && existingUrns.includes(newUrn);
+  const objects = duplicate ? [...rawTracks] : [...rawTracks, rawTrack];
+  const urns = duplicate ? existingUrns : newUrn ? [...existingUrns, newUrn] : existingUrns;
+  const forms: { form: PlaylistForm; tracks: unknown[] }[] = [
+    { form: "full_objects", tracks: objects },
+    { form: "urns", tracks: urns },
+  ];
+  if (savedForm === "urns") forms.reverse();
+  return forms;
+}
+
+/** Список треков для PUT без удаляемого (форма соответствует текущей попытке). */
+export function playlistTracksWithout(rawTracks: unknown[], trackId: number, form: PlaylistForm): unknown[] {
+  if (form === "urns") {
+    const gone = `soundcloud:tracks:${trackId}`;
+    return rawTracks.map(trackUrnOf).filter((u): u is string => Boolean(u)).filter((u) => u !== gone);
+  }
+  return rawTracks.filter((t) => Number((t as { id?: unknown } | null)?.id) !== trackId);
+}
+
+/** Сырой ресурс плейлиста (нужен для PUT: сервер принимает полный ресурс). */
+async function fetchRawPlaylist(playlistId: number): Promise<any> {
+  const raw = await authedFetch(`playlists/${playlistId}?representation=full`);
+  if (!raw?.id) throw new Error("SoundCloud не вернул плейлист");
+  return raw;
+}
+
+/** Сырой объект трека; при неудаче — минимальный {id, urn, kind:"track"} для urn-формы. */
+async function fetchRawTrack(trackId: number): Promise<unknown> {
+  try {
+    const raw = await publicFetch(`tracks/${trackId}`);
+    if (raw?.id) return raw;
+  } catch (err) {
+    console.log(`[soundcloud] сырой трек ${trackId} недоступен: ${(err as Error).message}`);
+  }
+  return { id: trackId, urn: `soundcloud:tracks:${trackId}`, kind: "track" };
+}
 
 /**
  * Создание плейлиста: POST playlists (веб-клиент), затем me/playlists.
@@ -438,52 +515,33 @@ export async function createPlaylist(title: string): Promise<ScPlaylist> {
 }
 
 /**
- * Добавление трека в плейлист: POST playlists/{id}/tracks?track_urn=…, затем
- * PATCH playlists/{id} с полным списком urn. Возвращает true, если получилось.
+ * Добавление трека в плейлист — как в веб-клиенте SoundCloud:
+ * GET playlists/{id} (полный ресурс) -> PUT playlists/{id} с обновлённым tracks.
+ * Сервер не принимает PATCH/POST playlists/{id}/tracks (404) — только PUT полного ресурса.
+ * Трек, который уже в плейлисте, — false (renderer покажет «уже в плейлисте»).
  */
 export async function addToPlaylist(playlistId: number, trackId: number): Promise<boolean> {
   const misc = readMisc();
-  const urn = `soundcloud:tracks:${trackId}`;
+  const raw = await fetchRawPlaylist(playlistId);
+  const current: unknown[] = Array.isArray(raw.tracks) ? raw.tracks : [];
+  if (current.some((t) => Number((t as { id?: unknown } | null)?.id) === trackId)) return false;
 
-  const attemptPatch = async (): Promise<ScPlaylist> => {
-    const full = await getPlaylist(playlistId);
-    const already = full.tracks.some((t) => t.id === trackId);
-    const urns = already ? full.tracks.map((t) => t.urn) : [...full.tracks.map((t) => t.urn), urn];
-    const data = await authedFetch(`playlists/${playlistId}`, { method: "PATCH", body: { tracks: urns } });
-    return already ? full : withHydratedTracks(mapPlaylist(data ?? { ...full, track_count: full.track_count + 1 }));
-  };
-
-  type Cand = { label: string; run: () => Promise<ScPlaylist> };
-  const trackEndpoint: Cand = {
-    label: "playlists/{id}/tracks (POST)",
-    run: async () => {
-      const data = await authedFetch(`playlists/${playlistId}/tracks?track_urn=${encodeURIComponent(urn)}`, {
-        method: "POST",
-      });
-      return withHydratedTracks(mapPlaylist(data ?? (await getPlaylist(playlistId))));
-    },
-  };
-  const patch: Cand = {
-    label: "playlists/{id} (PATCH tracks)",
-    run: attemptPatch,
-  };
-
-  const ordered: Cand[] =
-    misc.playlistAdd === "patch" ? [patch, trackEndpoint] : [trackEndpoint, patch];
-
+  const rawTrack = await fetchRawTrack(trackId);
   const errors: string[] = [];
-  for (const c of ordered) {
+  for (const form of buildPlaylistTrackForms(current, rawTrack, misc.playlistAdd)) {
     try {
-      await c.run();
-      const mode = c === patch ? "patch" : "tracks_endpoint";
-      if (mode !== misc.playlistAdd) {
-        updateMisc({ playlistAdd: mode });
-        console.log(`[soundcloud] рабочий путь (playlistAdd): ${mode}`);
+      await authedFetch(`playlists/${playlistId}?representation=full`, {
+        method: "PUT",
+        body: { ...raw, tracks: form.tracks },
+      });
+      if (form.form !== misc.playlistAdd) {
+        updateMisc({ playlistAdd: form.form });
+        console.log(`[soundcloud] рабочая форма PUT плейлиста: ${form.form}`);
       }
       return true;
     } catch (err) {
       if (err instanceof AuthError) throw err;
-      errors.push(`${c.label} -> ${(err as Error).message}`);
+      errors.push(`PUT (${form.form}) -> ${(err as Error).message}`);
       console.log(`[soundcloud] добавление в плейлист не сработало: ${errors[errors.length - 1]}`);
     }
   }
@@ -491,28 +549,36 @@ export async function addToPlaylist(playlistId: number, trackId: number): Promis
 }
 
 /**
- * Удаление трека из плейлиста: PATCH playlists/{id} со списком urn без удаляемого
- * (тот же рабочий путь, что у добавления); если PATCH не принял — DELETE
- * playlists/{id}/tracks?track_urn=…. Трек, которого в плейлисте нет, считается успехом.
+ * Удаление трека из плейлиста — тем же путём, что и добавление:
+ * GET полного ресурса -> PUT playlists/{id} без удаляемого трека.
+ * Трек, которого в плейлисте нет, считается успехом.
  */
 export async function removeFromPlaylist(playlistId: number, trackId: number): Promise<boolean> {
-  const full = await getPlaylist(playlistId);
-  const rest = full.tracks.filter((t) => t.id !== trackId);
-  if (rest.length === full.tracks.length) return true; // трека и так нет
-  const urns = rest.map((t) => t.urn);
-  const urn = `soundcloud:tracks:${trackId}`;
+  const misc = readMisc();
+  const raw = await fetchRawPlaylist(playlistId);
+  const current: unknown[] = Array.isArray(raw.tracks) ? raw.tracks : [];
+  if (!current.some((t) => Number((t as { id?: unknown } | null)?.id) === trackId)) return true;
 
   const errors: string[] = [];
-  try {
-    await authedFetch(`playlists/${playlistId}`, { method: "PATCH", body: { tracks: urns } });
-    return true;
-  } catch (err) {
-    if (err instanceof AuthError) throw err;
-    errors.push(`PATCH tracks -> ${(err as Error).message}`);
-    console.log(`[soundcloud] удаление из плейлиста: PATCH не сработал (${errors[0]})`);
+  for (const form of playlistFormOrder(misc.playlistAdd)) {
+    const tracks = playlistTracksWithout(current, trackId, form);
+    try {
+      await authedFetch(`playlists/${playlistId}?representation=full`, {
+        method: "PUT",
+        body: { ...raw, tracks },
+      });
+      if (form !== misc.playlistAdd) {
+        updateMisc({ playlistAdd: form });
+        console.log(`[soundcloud] рабочая форма PUT плейлиста: ${form}`);
+      }
+      return true;
+    } catch (err) {
+      if (err instanceof AuthError) throw err;
+      errors.push(`PUT (${form}) -> ${(err as Error).message}`);
+      console.log(`[soundcloud] удаление из плейлиста не сработало: ${errors[errors.length - 1]}`);
+    }
   }
-  await authedFetch(`playlists/${playlistId}/tracks?track_urn=${encodeURIComponent(urn)}`, { method: "DELETE" });
-  return true;
+  throw new Error(`SoundCloud не позволил изменить плейлист. Пробовали: ${errors.join(" | ")}`);
 }
 
 export async function resolve(url: string): Promise<ResolveResult> {
@@ -616,58 +682,95 @@ export async function getHistory(): Promise<ScTrack[]> {
   return mapHistory(data);
 }
 
+// ---------- лайки (PUT/DELETE, как в веб-клиенте) ----------
+
+export type LikeMode = "track_likes" | "me_track_likes" | "track_likes_post";
+
+export interface LikeAttempt {
+  path: string;
+  method: string;
+  mode: LikeMode;
+  /** попытка с только что обновлённым meId (защита от повторного refresh) */
+  fresh?: boolean;
+}
+
 /**
- * Лайк/анлайк: POST-DELETE на users/{id}/track_likes/{tid} (веб-клиент),
- * likes/tracks/{urn} (официальная спека), me/favorites/{tid} (легаси).
+ * Цепочка попыток лайка/анлайка. Канонический путь веб-клиента —
+ * PUT (лайк) / DELETE (анлайк) на users/{userId}/track_likes/{trackId}:
+ * POST на этот же путь даёт 404 (метод не сматчится), likes/tracks/{urn} и
+ * me/favorites/{id} на api-v2 не существуют вообще.
+ */
+export function buildLikeAttempts(meId: number | null, trackId: number, liked: boolean, savedMode?: string): LikeAttempt[] {
+  const verb = liked ? "PUT" : "DELETE";
+  const list: LikeAttempt[] = [];
+  if (meId) list.push({ path: `users/${meId}/track_likes/${trackId}`, method: verb, mode: "track_likes" });
+  list.push({ path: `me/track_likes/${trackId}`, method: verb, mode: "me_track_likes" });
+  // запаска на случай отката SoundCloud к старому поведению (POST вместо PUT)
+  if (meId && liked) list.push({ path: `users/${meId}/track_likes/${trackId}`, method: "POST", mode: "track_likes_post" });
+  const saved = savedMode && list.some((x) => x.mode === savedMode) ? savedMode : null;
+  const ordered = saved ? [...list.filter((x) => x.mode === saved), ...list.filter((x) => x.mode !== saved)] : list;
+  // дубликаты (DELETE на users/… и me/… встречается один раз, POST-дубль DELETE убираем)
+  const seen = new Set<string>();
+  return ordered.filter((x) => {
+    const k = `${x.method} ${x.path}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/** id текущего пользователя; force=true — игнорировать кэш. Не AuthError наружу. */
+async function resolveMeId(force = false): Promise<number | null> {
+  if (!force) {
+    const cached = readMisc().meId;
+    if (cached) return cached;
+  }
+  try {
+    const me = await getMe();
+    return me?.id ? Number(me.id) : null;
+  } catch (err) {
+    if (err instanceof AuthError) throw err;
+    console.log(`[soundcloud] профиль не получен: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+/**
+ * Лайк/анлайк: PUT/DELETE users/{meId}/track_likes/{id} (метод из карты маршрутов
+ * веб-клиента). Если meId протух (404) — один раз обновляем профиль и пробуем снова;
+ * запаски: me/track_likes/{id} и POST-вариант для старых версий API.
  */
 export async function setLike(trackId: number, liked: boolean): Promise<boolean> {
-  const misc = readMisc();
-  const urn = `soundcloud:tracks:${trackId}`;
-  const candidates: { path: string; method: string; mode: NonNullable<MiscStore["likeToggle"]> }[] = [];
-  if (misc.meId) {
-    candidates.push({
-      path: `users/${misc.meId}/track_likes/${trackId}`,
-      method: liked ? "POST" : "DELETE",
-      mode: "track_likes",
-    });
-  }
-  candidates.push({ path: `likes/tracks/${urn}`, method: liked ? "POST" : "DELETE", mode: "urn" });
-  candidates.push({ path: `me/favorites/${trackId}`, method: liked ? "POST" : "DELETE", mode: "favorites" });
-
-  // сработавший ранее способ пробуем первым; если meId не был известен — подтягиваем
-  let ordered = misc.likeToggle
-    ? [...candidates.filter((c) => c.mode === misc.likeToggle), ...candidates.filter((c) => c.mode !== misc.likeToggle)]
-    : candidates;
-  if (!misc.meId && (!misc.likeToggle || misc.likeToggle === "track_likes")) {
-    try {
-      await getMe();
-      const meId = readMisc().meId;
-      if (meId) {
-        ordered = [
-          {
-            path: `users/${meId}/track_likes/${trackId}`,
-            method: liked ? "POST" : "DELETE",
-            mode: "track_likes",
-          },
-          ...ordered,
-        ];
-      }
-    } catch (err) {
-      if (err instanceof AuthError) throw err;
-    }
-  }
-
+  let meId = await resolveMeId();
   const errors: string[] = [];
-  for (const c of ordered) {
+  let attempts = buildLikeAttempts(meId, trackId, liked, readMisc().likeToggle);
+
+  for (let i = 0; i < attempts.length; i++) {
+    const c = attempts[i];
     try {
       await authedFetch(c.path, { method: c.method });
-      if (c.mode !== misc.likeToggle) updateMisc({ likeToggle: c.mode });
-      console.log(`[soundcloud] лайк ок: ${c.method} ${c.path.split("?")[0]} (${c.mode})`);
+      if (c.mode !== readMisc().likeToggle) {
+        updateMisc({ likeToggle: c.mode });
+        console.log(`[soundcloud] лайк ок: ${c.method} ${c.path.split("?")[0]} (${c.mode})`);
+      }
       return true;
     } catch (err) {
       if (err instanceof AuthError) throw err;
-      errors.push(`${c.method} ${c.path.split("?")[0]} -> ${(err as Error).message}`);
-      console.log(`[soundcloud] лайк не прошёл: ${errors[errors.length - 1]}`);
+      const msg = `${c.method} ${c.path.split("?")[0]} -> ${(err as Error).message}`;
+      errors.push(msg);
+      console.log(`[soundcloud] лайк не прошёл: ${msg}`);
+      // 404 на users/{id}/... может означать протухший meId — один раз обновляем
+      // профиль и вставляем попытки с новым id в очередь
+      if (c.mode === "track_likes" && !c.fresh && (err as Error).message.includes("404")) {
+        const fresh = await resolveMeId(true);
+        if (fresh && fresh !== meId) {
+          meId = fresh;
+          const retry = buildLikeAttempts(fresh, trackId, liked, undefined)
+            .filter((x) => x.mode === "track_likes")
+            .map((x) => ({ ...x, fresh: true as const }));
+          attempts = [...attempts.slice(0, i + 1), ...retry, ...attempts.slice(i + 1)];
+        }
+      }
     }
   }
   throw new Error(`Не удалось ${liked ? "поставить" : "убрать"} лайк. Пробовали: ${errors.join(" | ")}`);

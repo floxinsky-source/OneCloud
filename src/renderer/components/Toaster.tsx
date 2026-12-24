@@ -1,4 +1,5 @@
 // Всплывающие уведомления из стора (toasts): info / success / error.
+// У тоста может быть кнопка действия (undo «Отменить» и т.п.).
 import { AnimatePresence, motion } from "framer-motion";
 import { useApp } from "../store";
 
@@ -34,6 +35,17 @@ export function Toaster() {
           >
             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${KIND_DOT[t.kind] ?? KIND_DOT.info}`} />
             <span className="leading-snug">{t.text}</span>
+            {t.action && (
+              <button
+                className="shrink-0 px-2.5 py-1 rounded-lg text-[12px] font-extrabold text-[rgb(var(--oc-accent-rgb,225,6,19))] bg-[rgba(var(--oc-accent-rgb,225,6,19),0.14)] border border-[rgba(var(--oc-accent-rgb,225,6,19),0.5)] hover:bg-[rgba(var(--oc-accent-rgb,225,6,19),0.3)] transition"
+                onClick={() => {
+                  t.action!.run();
+                  useApp.getState().dropToast(t.id);
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
           </motion.div>
         ))}
       </AnimatePresence>

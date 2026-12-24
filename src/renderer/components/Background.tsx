@@ -62,26 +62,31 @@ export function Background() {
   const rootRef = useRef<HTMLDivElement>(null);
   const blurIntensity = useApp((s) => s.ui.blurIntensity);
   const bgAnimations = useApp((s) => s.ui.bgAnimations);
-  useBeat(rootRef, bgAnimations);
+  const appProfile = useApp((s) => s.ui.profile);
+  const accentPulse = useApp((s) => s.ui.accentPulse);
+  // пульс баса: выключается настройкой «Реактивный акцент» и профилем Ultra-Lite
+  useBeat(rootRef, bgAnimations && accentPulse && appProfile !== "ultra");
 
-  if (!bgAnimations) {
-    // выключено — спокойный тёмный фон без слоёв
-    return <div className="fixed inset-0 -z-10 pointer-events-none bg-[#050505]" />;
+  if (!bgAnimations || appProfile === "ultra") {
+    // выключено / Ultra-Lite — спокойный фон из пресета темы без слоёв
+    return <div className="fixed inset-0 -z-10 pointer-events-none" style={{ background: "var(--oc-bg, #050505)" }} />;
   }
 
-  // масштаб радиусов под интенсивность (раньше крутил blur-радиус)
+  // масштаб радиусов под интенсивность (раньше крутил blur-радиус);
+  // пресет темы дополнительно приглушает свечения (AMOLED/Carbon/Mono)
+  const themeK = Number(getComputedStyle(document.documentElement).getPropertyValue("--oc-glow-scale") || "1") || 1;
   const k = Math.max(0.55, Math.min(1.6, blurIntensity));
 
   return (
-    <div ref={rootRef} className="fixed inset-0 -z-10 pointer-events-none">
+    <div ref={rootRef} className="fixed inset-0 -z-10 pointer-events-none" style={{ background: "var(--oc-bg, #050505)" }}>
       {/* единственный большой слой свечения из цвета обложки */}
       <div
         className="absolute w-[720px] h-[720px] rounded-full"
-        style={{ left: "calc(8% - 120px)", top: "calc(4% - 140px)", background: softCircle(300 * k, "var(--oc-accent, #c4000f)", 0.3), transition: "background 1.2s ease", opacity: "calc(0.8 + var(--oc-beat, 0) * 0.6)", transform: "scale(calc(1 + var(--oc-beat, 0) * 0.14))" }}
+        style={{ left: "calc(8% - 120px)", top: "calc(4% - 140px)", background: softCircle(300 * k, "var(--oc-accent, #c4000f)", 0.3), transition: "background 1.2s ease", opacity: `calc((0.8 + var(--oc-beat, 0) * 0.6) * ${themeK.toFixed(2)})`, transform: "scale(calc(1 + var(--oc-beat, 0) * 0.14))" }}
       />
       <div
         className="absolute w-[560px] h-[560px] rounded-full"
-        style={{ right: "calc(2% - 100px)", bottom: "calc(2% - 110px)", background: softCircle(230 * k, "var(--oc-accent, #c4000f)", 0.13), transition: "background 1.4s ease", opacity: "calc(0.8 + var(--oc-beat, 0) * 0.9)", transform: "scale(calc(1 + var(--oc-beat, 0) * 0.18))" }}
+        style={{ right: "calc(2% - 100px)", bottom: "calc(2% - 110px)", background: softCircle(230 * k, "var(--oc-accent, #c4000f)", 0.13), transition: "background 1.4s ease", opacity: `calc((0.8 + var(--oc-beat, 0) * 0.9) * ${themeK.toFixed(2)})`, transform: "scale(calc(1 + var(--oc-beat, 0) * 0.18))" }}
       />
       {/* кровавая вспышка по краям на удар */}
       <div className="absolute inset-0 beat-edge" />

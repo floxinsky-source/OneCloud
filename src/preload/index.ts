@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import { IPC } from "../shared/ipc";
 import type { OneCloudApi, UpdateState } from "../shared/ipc";
 import type { RepeatMode, SearchType, Settings } from "../shared/types";
-type MediaCmd = "toggle" | "next" | "prev";
+type MediaCmd = "toggle" | "next" | "prev" | "like";
 
 const api: OneCloudApi = {
   // SoundCloud
@@ -29,6 +29,9 @@ const api: OneCloudApi = {
   clearLyricsPick: (trackId: number) => ipcRenderer.invoke(IPC.lyricsClearPick, trackId),
   geniusStatus: () => ipcRenderer.invoke(IPC.lyricsGeniusStatus),
   geniusSave: (token?: string) => ipcRenderer.invoke(IPC.lyricsGeniusSave, token),
+  findLyricsByLine: (line: string) => ipcRenderer.invoke(IPC.lyricsByLine, line),
+  loginWithToken: (input: string) => ipcRenderer.invoke(IPC.authToken, input),
+  sysMem: () => ipcRenderer.invoke(IPC.sysMem),
 
   // локальные плейлисты
   loadLocalPlaylists: () => ipcRenderer.invoke(IPC.lpLoad),
@@ -107,6 +110,7 @@ const api: OneCloudApi = {
     return () => ipcRenderer.removeListener(IPC.winShown, listener);
   },
   islandState: (s: unknown) => ipcRenderer.send("island:state", s),
+  discordState: (s: unknown) => ipcRenderer.send("discord:state", s),
   onMedia: (cb: (cmd: MediaCmd) => void) => {
     const listener = (_e: unknown, cmd: MediaCmd) => cb(cmd);
     ipcRenderer.on(IPC.media, listener);

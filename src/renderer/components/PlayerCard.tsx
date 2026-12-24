@@ -85,6 +85,8 @@ export function PlayerCard() {
   const repeat = useApp((s) => s.repeat);
   const fullscreen = useApp((s) => s.fullscreen);
   const queueOpen = useApp((s) => s.queueOpen);
+  // реактивное кровавое кольцо вокруг обложки (только Classic/Lite и включённый пульс)
+  const ringOn = useApp((s) => s.ui.accentPulse && s.ui.profile !== "ultra");
   const store = useApp.getState;
 
   if (!current) return null;
@@ -96,7 +98,7 @@ export function PlayerCard() {
         <Cover
           url={current.artwork_url}
           id={current.id}
-          className="beat beat-cover aspect-square rounded-2xl"
+          className={`beat beat-cover aspect-square rounded-2xl ${ringOn ? "beat-ring" : ""}`}
           style={{ width: "min(100%, 100cqh, 460px)" }}
           shrinkOnPause
         />

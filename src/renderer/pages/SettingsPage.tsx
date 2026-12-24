@@ -1,14 +1,16 @@
 import { IslandStats } from "../components/IslandStats";
-// Страница «Настройки»: текст песен (размер, опережение подсветки, посдвиг по треку),
-// оформление (размытие фона, анимации), звук, устройство вывода, автозапуск и глобальный
-// хоткей окна, перевод текста, Last.fm, Telegram, поведение окна (трей), кэш и аккаунт.
+// Страница «Настройки»: профиль производительности и темы, текст песен, оформление,
+// звук, устройство вывода, автовозобновление, автозапуск и глобальные хоткеи,
+// перевод текста, Last.fm, Telegram, Discord, поведение окна (трей), кэш и аккаунт.
 import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useApp } from "../store";
 import { LogoutIcon, Spinner, TimerIcon, UndoIcon } from "../components/Icons";
-import type { LastfmStatus } from "../../shared/types";
+import type { LastfmStatus, UiSettings } from "../../shared/types";
 import type { UpdateState } from "../../shared/ipc";
+import { PROFILE_INFOS, recommendProfile, type PerfProfile } from "../../shared/profiles";
+import { THEME_PRESETS, type ThemePresetId } from "../../shared/themePresets";
 
 function Row({
   title,
@@ -130,13 +132,118 @@ export function SettingsPage() {
   const current = useApp((s) => s.current);
   const sleepMode = useApp((s) => s.sleepMode);
   const setSleepTimer = useApp((s) => s.setSleepTimer);
+  const startOnboarding = useApp((s) => s.startOnboarding);
+  const openWhatsNew = useApp((s) => s.openWhatsNew);
   const [busy, setBusy] = useState(false);
+  const [memGb, setMemGb] = useState<number | null>(null);
+
+  useEffect(() => {
+    void api()
+      .sysMem()
+      .then((bytes) => setMemGb(bytes ? Math.round((bytes / (1024 * 1024 * 1024)) * 10) / 10 : null))
+      .catch(() => undefined);
+  }, []);
 
   return (
     <div className="h-full overflow-y-auto px-6 py-5 flex flex-col gap-4 pb-8">
       <h1 className="text-[22px] font-extrabold tracking-tight shrink-0">Настройки</h1>
 
       <IslandStats />
+
+      <Section title="Профиль производительности">
+        <Row
+          title="Режим работы"
+          hint={
+            memGb != null
+              ? `На этом ПК ${memGb} ГБ ОЗУ — рекомендуем «${PROFILE_INFOS.find((p) => p.key === recommendProfile(memGb * 1024 ** 3))?.label}»`
+              : "Классический — полный вид; Lite и Ultra-Lite глушат эффекты ради скорости"
+          }
+        >
+          <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/[0.06] border border-white/[0.1]">
+            {PROFILE_INFOS.map((p) => (
+              <button
+                key={p.key}
+                title={p.hint}
+                className={`px-3 py-1.5 rounded-xl text-[11.5px] font-bold transition ${
+                  ui.profile === p.key ? "text-white bg-[rgba(var(--oc-accent-rgb,225,6,19),0.3)]" : "text-white/50 hover:text-white/85"
+                }`}
+                onClick={() => {
+                  if (p.key === ui.profile) return;
+                  setUi({ profile: p.key as PerfProfile });
+                  useApp.getState().toast(`Профиль: ${p.label}`, "success");
+                }}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row
+          title="Экран приветствия"
+          hint="Онбординг заново: выбор режима по объёму памяти и темы"
+        >
+          <button
+            className="px-4 py-2 rounded-xl text-[12.5px] font-bold text-white/85 bg-white/[0.06] border border-white/[0.12] hover:bg-white/[0.13] transition"
+            onClick={() => startOnboarding()}
+          >
+            Показать снова
+          </button>
+        </Row>
+      </Section>
+
+      <Section title="Тема оформления">
+        <Row title="Пресет" hint="Основная база — кроваво-красный и чёрный; монохромные темы подкрашивают акцент, только если в «Акценте интерфейса» стоит «Кровавый»">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {THEME_PRESETS.map((t) => (
+              <button
+                key={t.id}
+                title={t.hint}
+                className={`px-3 py-1.5 rounded-xl text-[11.5px] font-bold transition border flex items-center gap-2 ${
+                  ui.themePreset === t.id ? "border-white/70 text-white" : "border-white/[0.12] text-white/55 hover:text-white/85"
+                }`}
+                onClick={() => setUi({ themePreset: t.id as ThemePresetId })}
+              >
+                <span
+                  className="inline-block w-3.5 h-3.5 rounded-full border border-white/20"
+                  style={{ background: `linear-gradient(135deg, ${t.preview[1]}, ${t.preview[0]})` }}
+                />
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row title="Реактивный акцент" hint="Обложка и прогресс-бар пульсируют в такт басу">
+          <Toggle on={ui.accentPulse && ui.profile !== "ultra"} onChange={(v) => setUi({ accentPulse: v })} />
+        </Row>
+      </Section>
+
+      <Section title="Полноэкранный режим">
+        <Row title="Фон" hint="«Кровавый» — фирменный красный всегда; «Под обложку» — цвета из палитры трека; «Чёрный» — чистый фон без пятен">
+          <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/[0.06] border border-white/[0.1]">
+            {[
+              { key: "blood", label: "Кровавый" },
+              { key: "cover", label: "Обложка" },
+              { key: "black", label: "Чёрный" },
+            ].map((b) => (
+              <button
+                key={b.key}
+                className={`px-3 py-1.5 rounded-xl text-[11.5px] font-bold transition ${
+                  ui.fsBg === b.key ? "text-white bg-[rgba(var(--oc-accent-rgb,225,6,19),0.3)]" : "text-white/50 hover:text-white/85"
+                }`}
+                onClick={() => setUi({ fsBg: b.key as UiSettings["fsBg"] })}
+              >
+                {b.label}
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row title="Анимированные пятна" hint="Плавно плывущие пятна цвета фона (в «Чёрном» фоне не показываются)">
+          <Toggle on={ui.fsBlobs} onChange={(v) => setUi({ fsBlobs: v })} />
+        </Row>
+        <Row title="Зерно и виньетка" hint="Кинематографичная плёнка поверх полноэкранного режима">
+          <Toggle on={ui.fsGrain} onChange={(v) => setUi({ fsGrain: v })} />
+        </Row>
+      </Section>
 
       <Section title="Текст песен">
         <Row title="Размер шрифта текста" hint="Применяется к панели и полноэкранному тексту">
@@ -381,6 +488,9 @@ export function SettingsPage() {
         <Row title="Запускать вместе с Windows" hint="Приложение стартует свернутым в трей, звук не включается">
           <Toggle on={ui.autostart} onChange={(v) => setUi({ autostart: v })} />
         </Row>
+        <Row title="Продолжать с места остановки" hint="После перезапуска приложение само перемотает восстановленный трек на позицию, где ты остановился">
+          <Toggle on={ui.autoResume} onChange={(v) => setUi({ autoResume: v })} />
+        </Row>
         <Row title="Глобальная горячая клавиша окна" hint="Показать/спрятать приложение из любого места, даже когда окно спрятано">
           <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/[0.06] border border-white/[0.1]">
             {HOTKEYS.map(([accel, label]) => (
@@ -398,13 +508,52 @@ export function SettingsPage() {
         </Row>
       </Section>
 
+      <Section title="Глобальные хоткеи">
+        <Row title="Лайк текущему треку" hint="Работает из любой программы (акселератор Electron, например Alt+Shift+L; пусто — выключено)">
+          <input
+            className={textInputCls("w-44 text-center font-semibold")}
+            value={ui.likeHotkey}
+            placeholder="Alt+Shift+L"
+            spellCheck={false}
+            onChange={(e) => setUi({ likeHotkey: e.target.value })}
+          />
+        </Row>
+        <Row title="Следующий трек" hint="Например Alt+Shift+N">
+          <input
+            className={textInputCls("w-44 text-center font-semibold")}
+            value={ui.nextHotkey}
+            placeholder="Alt+Shift+N"
+            spellCheck={false}
+            onChange={(e) => setUi({ nextHotkey: e.target.value })}
+          />
+        </Row>
+        <Row title="Предыдущий трек" hint="Например Alt+Shift+P">
+          <input
+            className={textInputCls("w-44 text-center font-semibold")}
+            value={ui.prevHotkey}
+            placeholder="Alt+Shift+P"
+            spellCheck={false}
+            onChange={(e) => setUi({ prevHotkey: e.target.value })}
+          />
+        </Row>
+        <Row title="Медиаклавиши" hint="Плей/пауза и трек вперед/назад на клавиатуре работают всегда">
+          <span className="flex items-center gap-1.5 text-white/45">
+            <TimerIcon size={15} />
+          </span>
+        </Row>
+      </Section>
+
       <LastfmSection />
       <GeniusSection />
       <TelegramSection />
+      <DiscordSection />
 
       <Section title="Окно и трей">
         <Row title="Не закрывать, а сворачивать в трей" hint="Кнопка «Закрыть» прячет окно; выход — через меню трея">
           <Toggle on={ui.closeToTray} onChange={(v) => setUi({ closeToTray: v })} />
+        </Row>
+        <Row title="Строка песни в айленде" hint="Текущая строка текста мелким шрифтом в раскрытом айленде (выключается в Ultra-Lite)">
+          <Toggle on={ui.islandLyric} onChange={(v) => setUi({ islandLyric: v })} />
         </Row>
       </Section>
 
@@ -422,7 +571,15 @@ export function SettingsPage() {
             Очистить кэш текстов
           </button>
         </Row>
-        <Row title="Горячие клавиши" hint="Пробел — плей/пауза · ←/→ — ±5с · Ctrl+←/→ — трек · L — лайк · F — текст · [ / ] — сдвиг текста · Ctrl+K — поиск">
+        <Row title="Что нового" hint="Список изменений последней версии">
+          <button
+            className="px-4 py-2 rounded-xl text-[12.5px] font-bold text-white/85 bg-white/[0.06] border border-white/[0.12] hover:bg-white/[0.13] transition"
+            onClick={() => openWhatsNew()}
+          >
+            Открыть
+          </button>
+        </Row>
+        <Row title="Горячие клавиши внутри окна" hint="Пробел — плей/пауза · ←/→ — ±5с · Ctrl+←/→ — трек · L — лайк · F — текст · [ / ] — сдвиг текста · Ctrl+K — поиск">
           <span className="flex items-center gap-1.5 text-white/45">
             <TimerIcon size={15} />
           </span>
@@ -824,6 +981,44 @@ function TelegramSection() {
       </Row>
       <Row title="Автоотправка «Сейчас слушаю»" hint="Каждый новый трек уезжает в Telegram карточкой с обложкой">
         <Toggle on={ui.telegramAuto} onChange={(v) => setUi({ telegramAuto: v })} />
+      </Row>
+    </Section>
+  );
+}
+
+/** Discord Rich Presence: включение и Client ID приложения (создаётся на discord.com/developers). */
+function DiscordSection() {
+  const ui = useApp((s) => s.ui);
+  const setUi = useApp((s) => s.setUi);
+  const toast = useApp((s) => s.toast);
+  const valid = ui.discordClientId.trim().length >= 16;
+
+  return (
+    <Section title="Discord Rich Presence">
+      <Row title="Показывать в Discord" hint="Что сейчас играет — в профиле Discord. Нужен запущенный настольный Discord">
+        <Toggle on={ui.discordOn} onChange={(v) => setUi({ discordOn: v })} />
+      </Row>
+      <Row
+        title="Client ID приложения"
+        hint="Создай приложение на discord.com/developers/applications и вставь его Application ID (число). Статус появится после смены трека или через ~15 секунд"
+      >
+        <div className="flex items-center gap-2">
+          <input
+            className={textInputCls("w-56 font-mono")}
+            value={ui.discordClientId}
+            placeholder="1234567890123456789"
+            spellCheck={false}
+            onChange={(e) => setUi({ discordClientId: e.target.value.trim() })}
+          />
+          {ui.discordOn && !valid && (
+            <button
+              className="px-3 py-2 rounded-xl text-[11.5px] font-bold text-white/70 bg-white/[0.06] border border-white/[0.12] hover:bg-white/[0.12] transition"
+              onClick={() => toast("Вставь Application ID (минимум 16 цифр) из настроек Discord-приложения", "error")}
+            >
+              Проверить
+            </button>
+          )}
+        </div>
       </Row>
     </Section>
   );

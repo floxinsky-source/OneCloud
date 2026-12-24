@@ -14,7 +14,8 @@ import {
   Spinner,
 } from "../components/Icons";
 import { formatCount, formatMs } from "../lib/format";
-import { useEffect } from "react";
+import { parseChapters } from "../../shared/lrcTools";
+import { useEffect, useMemo } from "react";
 
 export function TrackPage() {
   const track = useApp((s) => s.trackPage);
@@ -51,6 +52,20 @@ export function TrackPage() {
       void useApp.getState().playTracks([track, ...related.slice(0, 10)], 0);
     }
     toast("Перематываем к комментарию", "info");
+  };
+
+  // главы/таймкоды из описания («00:00 Intro», «[12:34] Drop») — клик перематывает
+  const chapters = useMemo(() => parseChapters(track.description), [track.description]);
+  const seekToChapter = (ms: number) => {
+    seek(Math.max(0, ms / 1000));
+    if (useApp.getState().current?.id !== track.id) {
+      void useApp.getState().playTracks([track, ...related.slice(0, 10)], 0);
+      window.setTimeout(() => {
+        const st = useApp.getState();
+        if (st.current?.id === track.id) seek(Math.max(0, ms / 1000));
+      }, 1200);
+    }
+    toast("Перематываем по главе", "info");
   };
 
   return (
@@ -129,6 +144,25 @@ export function TrackPage() {
           </div>
         </div>
       </div>
+
+      {chapters.length > 1 && (
+        <div className="px-8 pt-6">
+          <div className="text-[13px] font-extrabold text-white/75 mb-2">Главы / таймкоды из описания</div>
+          <div className="flex flex-wrap gap-2 max-w-[760px]">
+            {chapters.map((ch) => (
+              <button
+                key={`${ch.time}-${ch.label}`}
+                className="px-2.5 py-1.5 rounded-xl text-[12px] font-semibold text-white/75 bg-white/[0.06] border border-white/[0.1] hover:bg-[rgba(var(--oc-accent-rgb,225,6,19),0.2)] hover:border-[rgba(var(--oc-accent-rgb,225,6,19),0.5)] hover:text-white transition flex items-center gap-1.5"
+                onClick={() => seekToChapter(ch.time)}
+                title={`Перейти к ${ch.label}`}
+              >
+                <span className="tabular-nums text-[rgb(var(--oc-accent-rgb,225,6,19))]">{formatMs(ch.time)}</span>
+                <span className="truncate max-w-[220px]">{ch.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {track.description && (
         <div className="px-8 pt-6">

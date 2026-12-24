@@ -16,6 +16,7 @@ export const lyricsSlice: StateCreator<AppStore, [], [], LyricsSlice> = (set, ge
   customModal: null,
   tapSyncOpen: false,
   lyricsPickerOpen: false,
+  lrcEditorOpen: false,
 
   loadLyrics: async (track, force = false) => {
     // дедупликация: тот же трек уже ищется (switchTo + автоэффект панели) — не гоняем запрос повторно
@@ -87,6 +88,8 @@ export const lyricsSlice: StateCreator<AppStore, [], [], LyricsSlice> = (set, ge
   closeTapSync: () => set({ tapSyncOpen: false }),
   openLyricsPicker: () => set({ lyricsPickerOpen: true }),
   closeLyricsPicker: () => set({ lyricsPickerOpen: false }),
+  openLrcEditor: () => set({ lrcEditorOpen: true }),
+  closeLrcEditor: () => set({ lrcEditorOpen: false }),
 
   applyLyricsPick: async (key) => {
     const track = get().current;

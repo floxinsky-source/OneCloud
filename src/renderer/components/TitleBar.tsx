@@ -1,17 +1,21 @@
-// Своё безрамочное окно: логотип, поиск с горячей клавишей Ctrl+K и кнопки окна.
-// Профиль и навигация живут в NavBar ниже; здесь только шапка окна.
+// Своё безрамочное окно: логотип, поиск с горячей клавишей Ctrl+K и живыми подсказками,
+// кнопки окна. Профиль и навигация живут в NavBar ниже; здесь только шапка окна.
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { api } from "../api";
 import { useApp } from "../store";
 import {
   CloseIcon,
+  LinkIcon,
   MaximizeIcon,
   MinimizeIcon,
   RestoreIcon,
   SearchIcon,
   StarLogo,
 } from "./Icons";
+import type { ScTrack } from "../../shared/types";
+
+const SC_LINK = /^https:\/\/(www\.|m\.)?soundcloud\.com\//;
 
 export function TitleBar() {
   const query = useApp((s) => s.query);
@@ -22,11 +26,36 @@ export function TitleBar() {
   const [maximized, setMaximized] = useState(false);
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  // живые подсказки: топ-4 трека по мере ввода (дебаунс 300мс, кэш по запросу)
+  const [hints, setHints] = useState<ScTrack[]>([]);
+  const hintsReqRef = useRef(0);
 
   useEffect(() => {
     void api().isMaximized().then(setMaximized);
     return api().onMaximizedChanged(setMaximized);
   }, []);
+
+  // живые подсказки под поиском
+  useEffect(() => {
+    const q = query.trim();
+    if (!focused || q.length < 3 || SC_LINK.test(q)) {
+      setHints([]);
+      return;
+    }
+    const req = ++hintsReqRef.current;
+    const timer = window.setTimeout(() => {
+      void api()
+        .search(q, "tracks")
+        .then((r) => {
+          if (hintsReqRef.current !== req) return;
+          setHints((r.tracks ?? []).slice(0, 4));
+        })
+        .catch(() => {
+          if (hintsReqRef.current === req) setHints([]);
+        });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [query, focused]);
 
   // Ctrl+K — фокус в поиск из любого места приложения
   useEffect(() => {
@@ -69,11 +98,19 @@ export function TitleBar() {
                 const q = e.currentTarget.value.trim();
                 if (/^https:\/\/(www\.|m\.)?soundcloud\.com\//.test(q)) void handleLink();
                 else if (q) void runSearch();
+                setHints([]);
+                inputRef.current?.blur();
               }
-              if (e.key === "Escape") inputRef.current?.blur();
+              if (e.key === "Escape") {
+                setHints([]);
+                inputRef.current?.blur();
+              }
             }}
             onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
+            onBlur={() => {
+              // задержка, чтобы клик по подсказке успел сработать до скрытия списка
+              window.setTimeout(() => setFocused(false), 140);
+            }}
             placeholder="Трек, плейлист, артист или ссылка SoundCloud…"
             className="w-full h-9 rounded-xl bg-white/[0.06] border border-white/[0.08] pl-9 pr-16 text-[13px] text-white placeholder-white/35 outline-none focus:border-[rgba(var(--oc-accent-rgb,225,6,19),0.6)] focus:bg-white/[0.09] transition"
           />
@@ -87,11 +124,66 @@ export function TitleBar() {
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/40 hover:text-white"
               onClick={() => {
                 setQuery("");
+                setHints([]);
                 inputRef.current?.focus();
               }}
             >
               <CloseIcon size={13} />
             </button>
+          )}
+
+          {/* живые подсказки: топ-4 трека или «открыть ссылку» */}
+          {focused && SC_LINK.test(query.trim()) && (
+            <button
+              className="absolute left-0 right-0 top-[calc(100%+6px)] flex items-center gap-3 px-3 py-2.5 rounded-xl bg-[#0e0e10]/97 border border-white/[0.12] text-left hover:border-[rgba(var(--oc-accent-rgb,225,6,19),0.6)] transition z-50"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                void handleLink();
+                inputRef.current?.blur();
+              }}
+            >
+              <LinkIcon size={16} className="text-[rgb(var(--oc-accent-rgb,225,6,19))]" />
+              <span className="text-[13px] font-semibold text-white/85 truncate">Открыть ссылку SoundCloud</span>
+            </button>
+          )}
+          {focused && hints.length > 0 && !SC_LINK.test(query.trim()) && (
+            <div className="absolute left-0 right-0 top-[calc(100%+6px)] rounded-xl bg-[#0e0e10]/97 border border-white/[0.12] overflow-hidden z-50 shadow-[0_12px_40px_rgba(0,0,0,0.6)]">
+              {hints.map((t) => (
+                <button
+                  key={t.id}
+                  className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-white/[0.07] transition"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    useApp.getState().playTrack(t);
+                    setHints([]);
+                    inputRef.current?.blur();
+                  }}
+                >
+                  <img
+                    src={t.artwork_url?.replace("-large.", "-t120x120.") ?? ""}
+                    alt=""
+                    className="w-9 h-9 rounded-lg object-cover bg-[#101012] shrink-0"
+                    loading="lazy"
+                  />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[12.5px] font-bold text-white/90 truncate">{t.title}</span>
+                    <span className="block text-[11px] text-white/45 truncate">{t.user?.username}</span>
+                  </span>
+                </button>
+              ))}
+              <button
+                className="w-full px-3 py-2 text-left text-[12px] font-semibold text-white/55 hover:text-white hover:bg-white/[0.07] transition border-t border-white/[0.08]"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  void runSearch();
+                  setPage("search");
+                  setHints([]);
+                  inputRef.current?.blur();
+                }}
+              >
+                Показать все результаты →
+              </button>
+            </div>
           )}
         </motion.div>
       </div>

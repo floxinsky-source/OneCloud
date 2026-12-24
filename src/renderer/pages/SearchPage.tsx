@@ -1,14 +1,16 @@
-// Поиск: вкладки Треки/Плейлисты/Исполнители, карточки результатов, распознавание
-// вставленной ссылки SoundCloud, «Показать ещё» при наличии next. Поле поиска — в шапке.
+// Поиск: вкладки Треки/Плейлисты/Исполнители/Часть текста (поиск песни по строчке
+// через LRCLIB), карточки результатов, распознавание вставленной ссылки SoundCloud,
+// «Показать ещё» при наличии next. Поле поиска — в шапке.
 import { motion } from "framer-motion";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useApp } from "../store";
-import { bigArtwork, formatCount } from "../lib/format";
+import { bigArtwork, formatCount, formatTime } from "../lib/format";
 import { PlaylistCard } from "../components/PlaylistCard";
 import { SkeletonGrid } from "../components/Skeleton";
 import { TrackCard } from "../components/TrackCard";
-import { LinkIcon, SearchIcon, Spinner } from "../components/Icons";
-import type { ScPlaylist, ScTrack, ScUser, SearchType } from "../../shared/types";
+import { LinkIcon, LyricsIcon, SearchIcon, Spinner } from "../components/Icons";
+import type { LineSearchResult, ScPlaylist, ScTrack, ScUser, SearchType } from "../../shared/types";
 
 const TABS: { key: SearchType; label: string }[] = [
   { key: "tracks", label: "Треки" },
@@ -119,6 +121,38 @@ export function SearchPage() {
   const results = useApp((s) => s.results);
   const searching = useApp((s) => s.searching);
   const loadMoreSearch = useApp((s) => s.loadMoreSearch);
+  const setQuery = useApp((s) => s.setQuery);
+  const runSearch = useApp((s) => s.runSearch);
+
+  // локальная вкладка «Часть текста»: поиск песни по строчке из текста (LRCLIB)
+  const [lyricMode, setLyricMode] = useState(false);
+  const [lineResults, setLineResults] = useState<LineSearchResult[]>([]);
+  const [lineLoading, setLineLoading] = useState(false);
+  const [lineError, setLineError] = useState("");
+
+  useEffect(() => {
+    if (!lyricMode) return;
+    const q = query.trim().replace(/["«»]+/g, "").trim();
+    if (q.length < 8) {
+      setLineResults([]);
+      setLineError(q ? "Вставь строку подлиннее (от ~8 символов, минимум два слова)" : "");
+      return;
+    }
+    // дебаунс 500мс: LRCLIB не любит частые запросы, а текст печатается посимвольно
+    setLineLoading(true);
+    setLineError("");
+    const timer = window.setTimeout(() => {
+      void api()
+        .findLyricsByLine(q)
+        .then((r) => {
+          setLineResults(r);
+          if (!r.length) setLineError("Ни одна песня не подошла. Попробуй другую строчку или проверь слова");
+        })
+        .catch((err: Error) => setLineError(`Не удалось искать: ${err.message}`))
+        .finally(() => setLineLoading(false));
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [lyricMode, query]);
 
   const entry = results[searchTab];
   const items = (entry?.items ?? []) as ScTrack[] | ScPlaylist[] | ScUser[];
@@ -128,16 +162,19 @@ export function SearchPage() {
   return (
     <div className="h-full flex flex-col px-6 py-5 gap-4 min-h-0">
       {/* вкладки */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
         {TABS.map((t) => {
-          const active = t.key === searchTab;
+          const active = !lyricMode && t.key === searchTab;
           return (
             <button
               key={t.key}
               className={`relative px-4 py-2 rounded-xl text-[13px] font-semibold transition ${
                 active ? "text-white" : "text-white/50 hover:text-white/85"
               }`}
-              onClick={() => setSearchTab(t.key)}
+              onClick={() => {
+                setLyricMode(false);
+                setSearchTab(t.key);
+              }}
             >
               {active && (
                 <motion.span
@@ -150,7 +187,24 @@ export function SearchPage() {
             </button>
           );
         })}
-        {searching && (
+        <button
+          className={`relative px-4 py-2 rounded-xl text-[13px] font-semibold flex items-center gap-1.5 transition ${
+            lyricMode ? "text-white" : "text-white/50 hover:text-white/85"
+          }`}
+          title="Вставь строчку из песни — найдём трек по тексту"
+          onClick={() => setLyricMode((v) => !v)}
+        >
+          {lyricMode && (
+            <motion.span
+              layoutId="search-tab"
+              className="absolute inset-0 rounded-xl bg-[rgba(var(--oc-accent-rgb,225,6,19),0.18)] border border-[rgba(var(--oc-accent-rgb,225,6,19),0.45)]"
+              transition={{ type: "spring", stiffness: 420, damping: 32 }}
+            />
+          )}
+          <LyricsIcon size={14} className="relative z-10" />
+          <span className="relative z-10">Часть текста</span>
+        </button>
+        {searching && !lyricMode && (
           <span className="ml-2 flex items-center gap-2 text-[12px] text-white/45">
             <Spinner size={14} /> ищем…
           </span>
@@ -159,7 +213,64 @@ export function SearchPage() {
 
       {/* результаты */}
       <div className="flex-1 min-h-0 overflow-y-auto pr-1">
-        {empty ? (
+        {lyricMode ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-[12.5px] text-white/45 leading-relaxed max-w-[620px]">
+              Песня застряла в голове, но название неизвестно? Вставь строчку из текста — найдём кандидатов
+              по базе LRCLIB, дальше одним кликом ищем их на SoundCloud.
+            </p>
+            {lineLoading && (
+              <div className="flex items-center gap-2 text-[13px] text-white/50 py-6 justify-center">
+                <Spinner size={16} /> ищем по тексту…
+              </div>
+            )}
+            {!lineLoading && lineError && (
+              <div className="text-[13px] text-white/55 py-4 text-center">{lineError}</div>
+            )}
+            {!lineLoading &&
+              lineResults.map((r, i) => (
+                <motion.button
+                  key={`${r.title}-${r.artist}-${i}`}
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: Math.min(i * 0.04, 0.4) }}
+                  className="glass glass-hover p-3.5 text-left"
+                  onClick={() => {
+                    setLyricMode(false);
+                    setSearchTab("tracks");
+                    setQuery(`${r.artist} ${r.title}`);
+                    void runSearch();
+                  }}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[14px] font-bold truncate">
+                        {r.title}
+                        <span className="text-white/45 font-semibold"> · {r.artist}</span>
+                        {r.synced && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold text-[rgb(var(--oc-accent-rgb,225,6,19))] bg-[rgba(var(--oc-accent-rgb,225,6,19),0.14)] border border-[rgba(var(--oc-accent-rgb,225,6,19),0.4)]">
+                            синхронный LRC
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11.5px] text-white/40 mt-0.5">
+                        {r.duration ? formatTime(r.duration) : null}
+                        {r.album ? ` · ${r.album}` : ""}
+                      </div>
+                    </div>
+                    <span className="text-[12px] font-semibold text-[rgb(var(--oc-accent-rgb,225,6,19))] shrink-0">
+                      Найти на SoundCloud →
+                    </span>
+                  </div>
+                  {r.preview.length > 0 && (
+                    <div className="text-[12px] text-white/50 mt-2 leading-relaxed line-clamp-2">
+                      {r.preview.join(" · ")}
+                    </div>
+                  )}
+                </motion.button>
+              ))}
+          </div>
+        ) : empty ? (
           <SearchEmpty isLink={false} />
         ) : isLink ? (
           <SearchEmpty isLink />

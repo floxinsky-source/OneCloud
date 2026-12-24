@@ -25,6 +25,7 @@ import type {
   StreamInfo,
   TelegramSendResult,
   TrackMeta,
+  LineSearchResult,
 } from "./types";
 
 export const IPC = {
@@ -48,6 +49,12 @@ export const IPC = {
   lyricsClearPick: "lyrics:clearPick",
   lyricsGeniusStatus: "lyrics:geniusStatus",
   lyricsGeniusSave: "lyrics:geniusSave",
+  /** поиск песни по строчке из текста (LRCLIB) */
+  lyricsByLine: "lyrics:byLine",
+  /** вход по вставленному токену/куке */
+  authToken: "auth:token",
+  /** объём оперативной памяти машины (онбординг, рекомендация профиля) */
+  sysMem: "sys:mem",
   lpLoad: "lp:load",
   lpSave: "lp:save",
   importSpotify: "import:spotify",
@@ -112,8 +119,8 @@ export const IPC = {
 export type MainToRendererEvents = {
   [IPC.winMaximizedChanged]: (maximized: boolean) => void;
   [IPC.winShown]: () => void;
-  /** команда с медиа-клавиш / трея: toggle | next | prev */
-  [IPC.media]: (cmd: "toggle" | "next" | "prev") => void;
+  /** команда с медиа-клавиш / трея / глобальных хоткеев: toggle | next | prev | like */
+  [IPC.media]: (cmd: "toggle" | "next" | "prev" | "like") => void;
   /** статус автообновления (electron-updater) */
   [IPC.updateState]: (state: UpdateState) => void;
 };
@@ -160,6 +167,12 @@ export interface OneCloudApi {
   geniusStatus(): Promise<{ configured: boolean; tokenMasked: string | null }>;
   /** сохранить/удалить токен Genius (пустая строка/undefined — удалить) */
   geniusSave(token?: string): Promise<{ configured: boolean; tokenMasked: string | null }>;
+  /** поиск песни по строчке из текста (LRCLIB, минимум 2 слова) */
+  findLyricsByLine(line: string): Promise<LineSearchResult[]>;
+  /** вход по вставленному oauth_token / строке Cookie; возвращает профиль или бросает ошибку */
+  loginWithToken(input: string): Promise<Profile>;
+  /** общий объём оперативной памяти, байт (0 — неизвестно) */
+  sysMem(): Promise<number>;
   // локальные плейлисты
   loadLocalPlaylists(): Promise<LocalPlaylist[]>;
   saveLocalPlaylists(list: LocalPlaylist[]): Promise<void>;
@@ -219,7 +232,9 @@ export interface OneCloudApi {
   onMaximizedChanged(cb: (maximized: boolean) => void): () => void;
   onShown(cb: () => void): () => void;
   islandState(state: unknown): void;
-  onMedia(cb: (cmd: "toggle" | "next" | "prev") => void): () => void;
+  /** состояние плеера для Discord Rich Presence (троттлинг в main) */
+  discordState(state: unknown): void;
+  onMedia(cb: (cmd: "toggle" | "next" | "prev" | "like") => void): () => void;
   splashStatus(text: string): void;
   splashDone(): void;
   openExternal(url: string): void;

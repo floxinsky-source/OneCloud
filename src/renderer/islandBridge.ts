@@ -1,4 +1,5 @@
-// Связь с айлендом: состояние плеера, настройки и статистика прослушивания.
+// Связь с айлендом: состояние плеера (включая текущую строку караоке), настройки
+// и статистика прослушивания. Заодно отсюда уходит состояние для Discord Rich Presence.
 import { api } from "./api";
 import { useApp } from "./store";
 
@@ -8,6 +9,21 @@ const read = <T>(k: string, d: T): T => {
 };
 export const islandPrefs = () => read("oc-island", { on: true, scale: 1 });
 export const stats = () => read<Record<string, Stat>>("oc-stats", {});
+
+/** Текущая строка текста (караоке в айленде): последняя строка с time <= позиция+сдвиг. */
+function currentLyricLine(): string {
+  const st = useApp.getState();
+  if (!st.ui.islandLyric || st.ui.profile === "ultra") return "";
+  const lyrics = st.lyrics;
+  if (!lyrics || (lyrics.kind !== "synced" && lyrics.kind !== "estimated")) return "";
+  const pos = st.position + st.lyricsOffset;
+  let line = "";
+  for (const l of lyrics.lines) {
+    if (l.time <= pos && l.text) line = l.text;
+    else if (l.time > pos) break;
+  }
+  return line.length > 140 ? `${line.slice(0, 139)}…` : line;
+}
 
 export function startIslandBridge(): () => void {
   let last = Date.now();
@@ -26,9 +42,11 @@ export function startIslandBridge(): () => void {
     api().islandState(
       c && islandPrefs().on
         ? { title: c.title, artist: c.user?.username ?? "", cover: c.artwork_url ?? "", playing, position, duration,
-            liked: Boolean(likedIds[c.id]), scale: islandPrefs().scale }
+            liked: Boolean(likedIds[c.id]), scale: islandPrefs().scale, lyric: currentLyricLine() }
         : null,
     );
+    // Discord Rich Presence: троттлинг и дедупликация в main-процессе
+    api().discordState({ track: c ?? null, playing, positionSec: position });
   }, 500);
   return () => window.clearInterval(id);
 }
