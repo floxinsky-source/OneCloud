@@ -990,35 +990,11 @@ function TelegramSection() {
 function DiscordSection() {
   const ui = useApp((s) => s.ui);
   const setUi = useApp((s) => s.setUi);
-  const toast = useApp((s) => s.toast);
-  const valid = ui.discordClientId.trim().length >= 16;
 
   return (
     <Section title="Discord Rich Presence">
       <Row title="Показывать в Discord" hint="Что сейчас играет — в профиле Discord. Нужен запущенный настольный Discord">
         <Toggle on={ui.discordOn} onChange={(v) => setUi({ discordOn: v })} />
-      </Row>
-      <Row
-        title="Client ID приложения"
-        hint="Создай приложение на discord.com/developers/applications и вставь его Application ID (число). Статус появится после смены трека или через ~15 секунд"
-      >
-        <div className="flex items-center gap-2">
-          <input
-            className={textInputCls("w-56 font-mono")}
-            value={ui.discordClientId}
-            placeholder="1234567890123456789"
-            spellCheck={false}
-            onChange={(e) => setUi({ discordClientId: e.target.value.trim() })}
-          />
-          {ui.discordOn && !valid && (
-            <button
-              className="px-3 py-2 rounded-xl text-[11.5px] font-bold text-white/70 bg-white/[0.06] border border-white/[0.12] hover:bg-white/[0.12] transition"
-              onClick={() => toast("Вставь Application ID (минимум 16 цифр) из настроек Discord-приложения", "error")}
-            >
-              Проверить
-            </button>
-          )}
-        </div>
       </Row>
     </Section>
   );

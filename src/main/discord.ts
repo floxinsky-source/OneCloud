@@ -21,6 +21,7 @@ export interface DiscordPayload {
 
 const PIPES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `\\\\.\\pipe\\discord-ipc-${n}`);
 const RECONNECT_MS = 15_000;
+const APP_ID = "1585792360866910342";
 
 let socket: net.Socket | null = null;
 let connected = false;
@@ -197,9 +198,10 @@ export function updateFromTrack(track: ScTrack | null, playing: boolean, positio
 
 /** Применяет настройки (вызывается при сохранении настроек и на старте). */
 export function applyDiscordSettings(opts: { on: boolean; clientId: string }): void {
-  const wantOn = Boolean(opts.on) && opts.clientId.trim().length >= 16;
-  const idChanged = opts.clientId.trim() !== clientId;
-  clientId = opts.clientId.trim();
+  const wantOn = Boolean(opts.on);
+  const nextId = opts.clientId.trim().length >= 16 ? opts.clientId.trim() : APP_ID;
+  const idChanged = nextId !== clientId;
+  clientId = nextId;
   if (wantOn === enabled && wantOn && !idChanged) return;
   if (!wantOn && enabled) {
     enabled = false;
