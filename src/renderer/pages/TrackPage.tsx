@@ -15,7 +15,7 @@ import {
 } from "../components/Icons";
 import { formatCount, formatMs } from "../lib/format";
 import { parseChapters } from "../../shared/lrcTools";
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 
 export function TrackPage() {
   const track = useApp((s) => s.trackPage);
@@ -55,7 +55,7 @@ export function TrackPage() {
   };
 
   // главы/таймкоды из описания («00:00 Intro», «[12:34] Drop») — клик перематывает
-  const chapters = useMemo(() => parseChapters(track.description), [track.description]);
+  const chapters = parseChapters(track.description);
   const seekToChapter = (ms: number) => {
     seek(Math.max(0, ms / 1000));
     if (useApp.getState().current?.id !== track.id) {

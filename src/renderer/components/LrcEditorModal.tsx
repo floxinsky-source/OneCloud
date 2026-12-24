@@ -170,14 +170,14 @@ export function LrcEditorModal() {
   };
 
   // строка, звучащая сейчас — для подсветки предпросмотра
-  const activeIdx = useMemo(() => {
+  const activeIdx = (() => {
     let idx = -1;
     for (let i = 0; i < times.length; i++) {
       const t = times[i];
       if (t != null && t <= position) idx = i;
     }
     return idx;
-  }, [times, position]);
+  })();
 
   return (
     <AnimatePresence>
