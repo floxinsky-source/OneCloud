@@ -12,7 +12,7 @@ img{width:26px;height:26px;border-radius:9px;object-fit:cover;background:#300;tr
 .t{flex:1;min-width:0;white-space:nowrap}.t div{overflow:hidden;text-overflow:ellipsis}
 #a{display:none;color:#999;font-weight:400}.open #a{display:block}
 #ly{display:none;font-size:11px;font-weight:600;color:#ff8a90;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .35s ease;margin-top:2px;max-width:230px}
-.open #ly.on{display:block}.open #ly.show{opacity:.92}
+#ly.on{display:block}#ly.show{opacity:.92}#i:has(#ly.on):not(.open){width:320px;height:52px;border-radius:24px}
 .d{width:9px;height:9px;border-radius:50%;background:#ff9f0a;box-shadow:0 0 8px #ff9f0a;animation:br 2.2s ease-in-out infinite;flex:none;cursor:pointer}
 @keyframes br{50%{transform:scale(.65);opacity:.45}}
 .more{padding:0 22px;opacity:0;transition:opacity .25s}.open .more{opacity:1;transition-delay:.15s}

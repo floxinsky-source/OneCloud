@@ -160,6 +160,7 @@ export function setActivity(p: DiscordPayload | null): void {
       ...(timestamps ? { timestamps } : {}),
       ...(assets ? { assets } : {}),
       ...(url ? { buttons: [{ label: "Слушать в SoundCloud", url }] } : {}),
+      type: 2,
       instance: false,
     };
   }
@@ -170,7 +171,7 @@ export function setActivity(p: DiscordPayload | null): void {
   if (key && key === lastKey && p?.playing && now - lastSentAt < REFRESH_MS) return;
   const serialized = JSON.stringify(activity);
   if (serialized === lastSent && key === lastKey) return;
-  if (send(1, { pid: process.pid, activity })) {
+  if (send(1, { cmd: "SET_ACTIVITY", args: { pid: process.pid, activity }, nonce: cryptoNonce() })) {
     lastSent = serialized;
     lastKey = key;
     lastSentAt = now;
