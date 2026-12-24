@@ -1,7 +1,7 @@
 {
   "name": "onecloud-music",
   "productName": "OneCloud music",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "description": "OneCloud music — клиент SoundCloud с синхронными текстами песен",
   "author": "OneCloud",
   "license": "MIT",
