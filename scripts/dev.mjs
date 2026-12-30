@@ -29,14 +29,14 @@ if (!fs.existsSync(viteBin)) {
 }
 
 console.log("[dev] сборка main-процесса...");
-await run(process.execPath, [viteBin, "build", "--config", "vite.main.config.ts"]);
+await run(process.execPath, [viteBin, "build", "--config", "vite.main.config.mts"]);
 console.log("[dev] сборка preload...");
 await run(process.execPath, [path.join(root, "scripts", "build-preload.mjs")]);
 
 console.log("[dev] запуск Vite-сервера...");
 const server = await (async () => {
   const vite = await import("vite");
-  return vite.createServer({ configFile: path.join(root, "vite.config.ts"), root });
+  return vite.createServer({ configFile: path.join(root, "vite.config.mts"), root });
 })();
 await server.listen(5173);
 console.log("[dev] Vite готов на http://localhost:5173");

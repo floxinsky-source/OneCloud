@@ -245,7 +245,14 @@ export interface StreamInfo {
 export type RepeatMode = "off" | "all" | "one";
 
 /** Пользовательские настройки интерфейса (страница «Настройки»). */
+export type SnowMode = "winter" | "always" | "off";
 export interface UiSettings {
+  snow: SnowMode;
+  wallpaper: boolean;
+  wallpaperDim: number;
+  autoplayRelated: boolean;
+  reduceMotion: boolean;
+  glass: boolean;
   /** множитель размера текста песен, 0.8–1.5 */
   lyricScale: number;
   /** множитель размытия фонового свечения, 0.4–1.6 */
@@ -256,6 +263,7 @@ export interface UiSettings {
   bgAnimations: boolean;
   /** громкость при запуске, 0–1 */
   defaultVolume: number;
+  rememberVolume: boolean;
   /** закрывать окно в трей вместо выхода */
   closeToTray: boolean;
   /** цвета из обложки: везде / полноэкранный и главная / выключено */
@@ -273,7 +281,7 @@ export interface UiSettings {
   /** визуализатор в полноэкранном режиме */
   visualizer: boolean;
   /** сцена атмосферы в полноэкранном режиме */
-  vizScene: "aurora" | "bokeh" | "stars" | "rings" | "embers" | "rays";
+  vizScene: "aurora" | "bokeh" | "stars" | "rings" | "embers" | "rays" | "ribbon" | "eclipse" | "tunnel";
   /** сила эффектов атмосферы, 0.4–1.6 */
   vizIntensity: number;
   /** построчный перевод текста песен */
@@ -319,11 +327,18 @@ export interface UiSettings {
 }
 
 export const DEFAULT_UI: UiSettings = {
+  snow: "winter",
+  wallpaper: false,
+  wallpaperDim: 0.64,
+  autoplayRelated: true,
+  reduceMotion: false,
+  glass: true,
   lyricScale: 1,
   blurIntensity: 1,
   lookaheadMs: 100,
   bgAnimations: true,
   defaultVolume: 0.8,
+  rememberVolume: true,
   closeToTray: false,
   colorMode: "bright",
   lyricsMode: "karaoke",
@@ -332,7 +347,7 @@ export const DEFAULT_UI: UiSettings = {
   accentPreset: "auto",
   fx: { on: false, speed: 1, pitch: 0, reverb: 0 },
   visualizer: true,
-  vizScene: "aurora",
+  vizScene: "ribbon",
   vizIntensity: 1,
   translateOn: false,
   translateLang: "ru",
@@ -356,6 +371,17 @@ export const DEFAULT_UI: UiSettings = {
   nextHotkey: "Alt+Shift+N",
   prevHotkey: "Alt+Shift+P",
 };
+
+export interface Moment {
+  track: ScTrack;
+  time: number;
+  line: string;
+}
+export interface Collection {
+  guestLikes: ScTrack[];
+  savedPlaylists: ScPlaylist[];
+  moments: Moment[];
+}
 
 export interface Settings {
   volume: number;

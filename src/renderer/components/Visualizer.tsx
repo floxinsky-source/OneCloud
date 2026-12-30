@@ -1,4 +1,4 @@
-// Атмосфера полноэкранного режима: 6 живых сцен в цветах обложки, которые дышат в такт
+// Атмосфера полноэкранного режима: 9 живых сцен в цветах обложки, которые дышат в такт
 // музыке (данные — AnalyserNode из Web Audio графа движка; граф включается автоматически,
 // когда визуализатор активен). Сцены: Аврора, Боке, Космос, Кольцо (спектр вокруг
 // обложки), Искры, Лучи. Всё рисуется одним canvas с режимом «lighter» — мягкое
@@ -397,8 +397,131 @@ function makeRays(cols: RGB[], w: number, h: number): SceneFn {
   };
 }
 
+/** Полупрозрачные нити. Кривые Безье пересекаются на движущихся узлах. */
+function makeRibbon(cols:RGB[]):SceneFn {
+  const ruby=cols[0], fire=cols[1]??ruby, light=lift(cols[2]??fire,.28);
+  return ({ctx,w,h,t,bass,mid,treb,pulse,k})=>{
+    ctx.save();
+    ctx.globalCompositeOperation="lighter";
+    const beat=bass*.07+pulse*.038;
+    const crest=.17+beat+.06*Math.sin(t*.65);
+    const color=ctx.createLinearGradient(0,h*.6,w,h*.26);
+    color.addColorStop(0,rgba(fire,.52));
+    color.addColorStop(.18,rgba(ruby,.75));
+    color.addColorStop(.37,rgba(light,.68));
+    color.addColorStop(.56,rgba(ruby,.24));
+    color.addColorStop(.75,rgba(ruby,.36));
+    color.addColorStop(.92,rgba(fire,.86));
+    color.addColorStop(1,rgba(light,.9));
+    ctx.strokeStyle=color;
+    const count=w>1200?50:36;
+    for(let layer=0;layer<2;layer++){
+      const top=layer===0;
+      const a=.23*Math.sin(t*.34+layer*.8);
+      const b=.12*Math.cos(.45*t+layer);
+      for(let i=0;i<count;i++){
+        const v=i/(count-1), phase=(v-.5)*2;
+        const curl=Math.sin(t*.56+v*2.65+layer*1.1);
+        const edge=i===0 || i===count-1;
+        const base=top?.32:.7;
+        const y=base+phase*(.082+mid*.058);
+        const offset=top?-1:1;
+        ctx.beginPath();
+        ctx.moveTo(-w*.1,(base+offset*curl*.15+phase*.22)*h);
+        ctx.bezierCurveTo(
+          w*(.12+a*.3),h*(y+offset*(crest+v*.35)),
+          w*(.19+b),h*(base-offset*(.24+beat+curl*.21)),
+          w*(.46+a*.21),h*(base+offset*curl*.085+phase*.04)
+        );
+        ctx.bezierCurveTo(
+          w*(.73+b),h*(y+offset*(crest+.34*curl)),
+          w*(.76-a*.58),h*(base-offset*(.24+v*.29+beat)),
+          w*1.12,h*(base+offset*(.16+b+phase*.49))
+        );
+        ctx.globalAlpha=Math.min(.82,k*(edge?.32+treb*.09:.068+.022*Math.cos(v*22+t)+bass*.022));
+        ctx.lineWidth=edge?1.65:1.15;
+        ctx.stroke();
+        if(i%9===0) {
+          ctx.globalAlpha=Math.min(.1,k*.025);ctx.lineWidth=11+pulse*12;ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  };
+}
+
+/** Слоистая корона с движущимся бликом и отдельным ореолом высоких частот. */
+function makeEclipse(cols:RGB[]):SceneFn {
+  const ruby=cols[0], light=lift(cols[1]??ruby,.46);
+  const sparkle=glowSprite(light);
+  return ({ctx,w,h,anchor,t,k,bass,pulse,treb,mid})=>{
+    const {cx,cy,r0}=anchor;
+    const r=r0*(1.17+bass*.07+pulse*.08);
+    ctx.save();
+    ctx.translate(cx,cy);ctx.globalCompositeOperation="lighter";
+    const g=ctx.createRadialGradient(0,0,r*.67,0,0,r*1.8);
+    for(const [p,alpha] of [[0,0],[.25,.08],[.285,.62],[.297,.97],[.32,.46],[.43,.13],[1,0]])
+      g.addColorStop(p,rgba(p===.297?light:ruby,alpha*k));
+    ctx.fillStyle=g;ctx.fillRect(-w,-h,w*2,h*2);
+    const n=240;
+    ctx.lineWidth=1;
+    ctx.strokeStyle=rgba(light,(.19+treb*.25)*k);
+    ctx.beginPath();
+    for(let i=0;i<n;i++){
+      const a=i*Math.PI*2/n;
+      const reach=r*(1.016+(.023+.055*mid+.1*treb)*(.65+.35*Math.cos(2*a-t))*(1+.55*Math.sin(9*a+t)+.25*Math.cos(29*a-t*2)));
+      ctx.moveTo(Math.cos(a)*r,Math.sin(a)*r);ctx.lineTo(Math.cos(a)*reach,Math.sin(a)*reach);
+    }
+    ctx.stroke();
+    const angle=t*.28-.96;
+    for(let j=0;j<5;j++) {
+      ctx.strokeStyle=rgba(j%2?light:ruby,(.25+j*.105)*k);
+      ctx.beginPath();ctx.lineWidth=.9+j*.14;
+      ctx.arc(0,0,r*(1.004+j*.005),angle-j*.1,angle+.18+j*.28);
+      ctx.stroke();
+    }
+    const radius=r*(.49+pulse*.55);
+    ctx.drawImage(sparkle,r*Math.cos(angle)-radius,r*Math.sin(angle)-radius,radius*2,radius*2);
+    ctx.restore();
+  };
+}
+
+/** Проекция колец. Чем ближе плоскость, тем быстрее она проходит край кадра. */
+function makeTunnel(cols:RGB[]):SceneFn {
+  const c=cols[0], tip=lift(cols[1]??c,.28);
+  let travel=0;
+  return ({ctx,w,h,anchor,t,k,bass,mid,treb,dt,pulse})=>{
+    travel+=dt*(.8+1.6*bass+1.8*pulse);
+    ctx.save();ctx.globalCompositeOperation="lighter";
+    const count=26;
+    for(let i=0;i<count;i++){
+      const z=(i+travel)%count/count;
+      const near=1/(1.1-z);
+      const s=Math.min(w,h)*.122*near;
+      const a=t*.3+z*3.25;
+      const x=anchor.cx+(w*.28)*Math.cos(a)*z*z;
+      const y=anchor.cy+(h*.33)*Math.sin(a*1.14)*z*z;
+      const opacity=Math.min(1,(1-z)*8,z*6)*k;
+      ctx.save();ctx.translate(x,y);ctx.rotate(z*1.3+t*.2);
+      const g=ctx.createLinearGradient(-s,-s,s,s);
+      g.addColorStop(0,rgba(tip,.6*opacity));g.addColorStop(.4,rgba(c,.31*opacity));
+      g.addColorStop(.7,rgba(c,.15*opacity));g.addColorStop(1,rgba(tip,.45*opacity));
+      ctx.strokeStyle=g;
+      ctx.beginPath();
+      ctx.ellipse(0,0,s*(1.36+.24*mid),s*(1+.15*bass),0,0,Math.PI*2);
+      ctx.lineWidth=Math.min(4.8,.45+.38*near+treb);
+      ctx.stroke();
+      ctx.globalAlpha=.18;ctx.lineWidth*=5;ctx.stroke();ctx.restore();
+    }
+    ctx.restore();
+  };
+}
+
 function createScene(kind: VizScene, cols: RGB[], w: number, h: number): SceneFn {
   switch (kind) {
+    case "ribbon": return makeRibbon(cols);
+    case "eclipse": return makeEclipse(cols);
+    case "tunnel": return makeTunnel(cols);
     case "bokeh":
       return makeBokeh(cols, w, h);
     case "stars":
@@ -423,15 +546,16 @@ interface Props {
   anchor?: "cover" | "center";
 }
 
-export function Visualizer({ colors, scene = "aurora", intensity = 1, anchor = "cover" }: Props) {
+export function Visualizer({ colors, scene = "ribbon", intensity = 1, anchor = "cover" }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const playing = useApp((s) => s.playing);
-  const playingRef = useRef(playing);
-  playingRef.current = playing;
-  const kRef = useRef(intensity);
-  kRef.current = intensity;
-  const anchorRef = useRef(anchor);
-  anchorRef.current = anchor;
+  const lite=useApp(s=>s.ui.profile!=="classic");
+  const reduced=useApp(s=>s.ui.reduceMotion);
+  const request=useRef<()=>void>(()=>undefined);
+  const kRef=useRef(intensity);
+  kRef.current=intensity;
+  const anchorRef=useRef(anchor);
+  anchorRef.current=anchor;
+  useEffect(()=>request.current(),[anchor,intensity]);
   // родитель каждый раз отдаёт новый массив — перезапускаем сцену только если цвета реально сменились
   const colorKey = colors.join("|");
 
@@ -444,17 +568,19 @@ export function Visualizer({ colors, scene = "aurora", intensity = 1, anchor = "
     const parsed = colorKey.split("|").filter(Boolean).map(parseColor);
     const cols: RGB[] = parsed.length ? parsed : [[225, 6, 19]];
     // мягкие свечения не требуют полного разрешения — экономим GPU
-    const dpr = Math.min(1.25, window.devicePixelRatio || 1);
+    const limit=lite?820_000:2_050_000;
     let w = 1;
     let h = 1;
     let draw: SceneFn = () => undefined;
     const resize = () => {
       w = Math.max(1, canvas.clientWidth);
       h = Math.max(1, canvas.clientHeight);
+      const dpr=Math.min(lite?.92:1.4,window.devicePixelRatio||1,Math.sqrt(limit/(w*h)));
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       draw = createScene(scene, cols, w, h);
+      request.current();
     };
     resize();
     window.addEventListener("resize", resize);
@@ -463,7 +589,7 @@ export function Visualizer({ colors, scene = "aurora", intensity = 1, anchor = "
     canvas.style.transition = "none";
     canvas.style.opacity = "0";
     const fadeRaf = requestAnimationFrame(() => {
-      canvas.style.transition = "opacity 1.2s ease";
+      canvas.style.transition = reduced?"none":"opacity .45s ease";
       canvas.style.opacity = "1";
     });
 
@@ -477,16 +603,21 @@ export function Visualizer({ colors, scene = "aurora", intensity = 1, anchor = "
     let pulse = 0;
     let lastBass = 0;
     let beatCool = 0;
-    let last = performance.now();
+    let last = -Infinity;
+    const fps=lite?24:60;
 
     const step = () => {
-      raf = requestAnimationFrame(step);
-      const now = performance.now();
+      raf=0;
+      if(document.hidden)return;
+      const live=useApp.getState().playing && !reduced && !media.matches;
+      if(live)raf=requestAnimationFrame(step);
+      const now=performance.now();
+      if(live && now-last < 1000/fps-1)return;
       const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
       last = now;
       ctx.clearRect(0, 0, w, h);
 
-      const live = playingRef.current;
+      if(!live)level=bass=mid=treb=pulse=lastBass=0;
       const a = live ? engine.getAnalysis() : { level: 0, bass: 0, mid: 0, treble: 0 };
       // быстрая атака, медленное затухание — картинка не дёргается
       const up = 1 - Math.exp(-dt * 20);
@@ -539,14 +670,23 @@ export function Visualizer({ colors, scene = "aurora", intensity = 1, anchor = "
       draw({ ctx, w, h, t, dt, bass, mid, treb, level, pulse, beat, live, k, anchor: { cx, cy, r0, dim } });
       ctx.globalAlpha = 1;
     };
-    raf = requestAnimationFrame(step);
+    const wake=()=>{ if(!raf && !document.hidden)raf=requestAnimationFrame(step); };
+    request.current=wake;
+    const unsubscribe=useApp.subscribe((state,prev)=>{if(state.playing!==prev.playing)wake()});
+    const media=matchMedia("(prefers-reduced-motion: reduce)");
+    media.addEventListener("change",wake);
+    document.addEventListener("visibilitychange",wake);
+    wake();
     return () => {
+      unsubscribe();request.current=()=>undefined;
+      media.removeEventListener("change",wake);
+      document.removeEventListener("visibilitychange",wake);
       cancelAnimationFrame(raf);
       cancelAnimationFrame(fadeRaf);
       window.removeEventListener("resize", resize);
       root.style.removeProperty("--oc-beat");
     };
-  }, [colorKey, scene]);
+  }, [colorKey, scene,lite,reduced]);
 
   return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />;
 }

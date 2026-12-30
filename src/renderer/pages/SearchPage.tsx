@@ -5,7 +5,10 @@ import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useApp } from "../store";
-import { bigArtwork, formatCount, formatTime } from "../lib/format";
+import { Cover } from "../components/Cover";
+import { SC_LINK } from "../store/slices/search";
+import { readableMessage } from "../lib/message";
+import { formatCount, formatTime } from "../lib/format";
 import { PlaylistCard } from "../components/PlaylistCard";
 import { SkeletonGrid } from "../components/Skeleton";
 import { TrackCard } from "../components/TrackCard";
@@ -18,30 +21,18 @@ const TABS: { key: SearchType; label: string }[] = [
   { key: "users", label: "Исполнители" },
 ];
 
-const SC_LINK = /^https:\/\/(www\.|m\.)?soundcloud\.com\//;
 
 function UserCard({ user, index }: { user: ScUser; index: number }) {
   return (
-    <motion.a
-      href={user.permalink_url}
-      onClick={(e) => {
-        e.preventDefault();
-        if (user.permalink_url) api().openExternal(user.permalink_url);
-      }}
+    <motion.button type="button"
+      onClick={()=>void useApp.getState().openArtistPage(user.id)}
       initial={{ opacity: 0, y: 18, scale: 0.97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: "spring", stiffness: 300, damping: 26, delay: Math.min(index * 0.045, 0.5) }}
-      className="glass glass-hover p-3 flex items-center gap-3 cursor-pointer"
-      title={user.username}
+      className="glass glass-hover text-left p-3 flex items-center gap-3 cursor-pointer"
+      aria-label={user.username}
     >
-      <img
-        src={bigArtwork(user.avatar_url, "t120x120") ?? user.avatar_url ?? ""}
-        alt=""
-        className="w-16 h-16 rounded-xl object-cover bg-[#101012] shrink-0"
-        draggable={false}
-        loading="lazy"
-        decoding="async"
-      />
+      <Cover url={user.avatar_url} id={user.id} size="t120x120" className="w-16 h-16 rounded-full shrink-0"/>
       <div className="min-w-0 flex-1">
         <div className="text-[14px] font-bold truncate flex items-center gap-1.5">
           {user.username}
@@ -52,7 +43,7 @@ function UserCard({ user, index }: { user: ScUser; index: number }) {
           <div className="text-[11px] text-white/40 mt-1">{user.track_count} треков</div>
         )}
       </div>
-    </motion.a>
+    </motion.button>
   );
 }
 
@@ -70,8 +61,8 @@ function SearchEmpty({ isLink }: { isLink: boolean }) {
         <div className="text-[17px] font-bold">{isLink ? "Ссылка SoundCloud" : "Что ищем?"}</div>
         <p className="text-[13px] text-white/50 mt-1.5 max-w-[380px] leading-relaxed">
           {isLink
-            ? "Ссылка распознана: через мгновение трек заиграет или откроется плейлист."
-            : "Введи запрос в поиске сверху — треки, плейлисты или исполнителей. Вставь ссылку SoundCloud, чтобы открыть её сразу."}
+            ? "Нажми Enter, чтобы включить трек или открыть плейлист."
+            : "Введи запрос в поиске сверху — треки, плейлисты или исполнителей. Можно вставить ссылку SoundCloud."}
         </p>
       </div>
     </div>
@@ -125,7 +116,9 @@ export function SearchPage() {
   const runSearch = useApp((s) => s.runSearch);
 
   // локальная вкладка «Часть текста»: поиск песни по строчке из текста (LRCLIB)
-  const [lyricMode, setLyricMode] = useState(false);
+  const lyricMode=useApp(s=>s.lineSearch);
+  const setLyricMode=useApp(s=>s.setLineSearch);
+  const error=useApp(s=>s.searchError);
   const [lineResults, setLineResults] = useState<LineSearchResult[]>([]);
   const [lineLoading, setLineLoading] = useState(false);
   const [lineError, setLineError] = useState("");
@@ -133,7 +126,9 @@ export function SearchPage() {
   useEffect(() => {
     if (!lyricMode) return;
     const q = query.trim().replace(/["«»]+/g, "").trim();
+    let cancelled=false;
     if (q.length < 8) {
+      setLineLoading(false);
       setLineResults([]);
       setLineError(q ? "Вставь строку подлиннее (от ~8 символов, минимум два слова)" : "");
       return;
@@ -145,13 +140,14 @@ export function SearchPage() {
       void api()
         .findLyricsByLine(q)
         .then((r) => {
+          if(cancelled)return;
           setLineResults(r);
           if (!r.length) setLineError("Ни одна песня не подошла. Попробуй другую строчку или проверь слова");
         })
-        .catch((err: Error) => setLineError(`Не удалось искать: ${err.message}`))
-        .finally(() => setLineLoading(false));
+        .catch((err: Error) => {if(!cancelled)setLineError(readableMessage(err.message))})
+        .finally(()=>{if(!cancelled)setLineLoading(false)});
     }, 500);
-    return () => window.clearTimeout(timer);
+    return ()=>{cancelled=true;window.clearTimeout(timer)};
   }, [lyricMode, query]);
 
   const entry = results[searchTab];
@@ -172,7 +168,6 @@ export function SearchPage() {
                 active ? "text-white" : "text-white/50 hover:text-white/85"
               }`}
               onClick={() => {
-                setLyricMode(false);
                 setSearchTab(t.key);
               }}
             >
@@ -191,8 +186,8 @@ export function SearchPage() {
           className={`relative px-4 py-2 rounded-xl text-[13px] font-semibold flex items-center gap-1.5 transition ${
             lyricMode ? "text-white" : "text-white/50 hover:text-white/85"
           }`}
-          title="Вставь строчку из песни — найдём трек по тексту"
-          onClick={() => setLyricMode((v) => !v)}
+          aria-label="Вставь строчку из песни — найдём трек по тексту"
+          aria-pressed={lyricMode} onClick={()=>setLyricMode(!lyricMode)}
         >
           {lyricMode && (
             <motion.span
@@ -236,10 +231,8 @@ export function SearchPage() {
                   transition={{ delay: Math.min(i * 0.04, 0.4) }}
                   className="glass glass-hover p-3.5 text-left"
                   onClick={() => {
-                    setLyricMode(false);
-                    setSearchTab("tracks");
                     setQuery(`${r.artist} ${r.title}`);
-                    void runSearch();
+                    setSearchTab("tracks");
                   }}
                 >
                   <div className="flex items-center gap-3">
@@ -274,6 +267,10 @@ export function SearchPage() {
           <SearchEmpty isLink={false} />
         ) : isLink ? (
           <SearchEmpty isLink />
+        ) : error ? (
+          <div className="flex flex-col items-center justify-center gap-4 h-full text-white/70" role="alert">
+            {error}<button className="oc-secondary" onClick={()=>void runSearch()}>Повторить поиск</button>
+          </div>
         ) : items.length === 0 && searching ? (
           <SkeletonGrid rows={6} />
         ) : items.length === 0 && !searching ? (

@@ -7,8 +7,8 @@ import { IPC } from "../shared/ipc";
 import type { Settings } from "../shared/types";
 import { readJson } from "./store";
 
-const SPLASH_MIN_MS = 1200;
-const SPLASH_FADE_MS = 400;
+const SPLASH_MIN_MS = 650;
+const SPLASH_FADE_MS = 260;
 const DEV_URL = "http://localhost:5173";
 const MIN_W = 1000;
 const MIN_H = 650;
@@ -18,6 +18,7 @@ let main: BrowserWindow | null = null;
 let splashShownAt = 0;
 let pendingStatus: string | null = null;
 let finishRequested = false;
+let earlyFinish = false;
 let finished = false;
 let quitting = false;
 
@@ -54,11 +55,13 @@ export function createSplash(): void {
     },
   });
   splash.setAlwaysOnTop(true, "screen-saver");
-  void splash.loadFile(path.join(__dirname, "../renderer/splash.html"));
+  void splash.loadFile(path.join(__dirname, "../renderer/splash.html")).catch(()=>finishSplash());
+  setTimeout(()=>{if(!splashShownAt && !finished)finishSplash()},4000);
   splash.once("ready-to-show", () => {
-    if (!splash) return;
+    if (!splash || finished) return;
     splash.show();
     splashShownAt = Date.now();
+    if (earlyFinish) requestFinishSplash();
     if (pendingStatus) {
       splash.webContents.send(IPC.splashStatus, pendingStatus);
       pendingStatus = null;
@@ -78,7 +81,8 @@ export function setSplashStatus(text: string): void {
 }
 
 export function requestFinishSplash(): void {
-  if (finishRequested || !splashShownAt) return;
+  if (finishRequested) return;
+  if (!splashShownAt) { earlyFinish = true; return; }
   finishRequested = true;
   const elapsed = Date.now() - splashShownAt;
   const wait = Math.max(0, SPLASH_MIN_MS - elapsed);

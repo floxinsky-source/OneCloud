@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import { IPC } from "../shared/ipc";
 import type { OneCloudApi, UpdateState } from "../shared/ipc";
 import type { RepeatMode, SearchType, Settings } from "../shared/types";
-type MediaCmd = "toggle" | "next" | "prev" | "like";
+type MediaCmd = "toggle" | "next" | "prev" | "like" | "islandLyrics" | `seek:${number}`;
 
 const api: OneCloudApi = {
   // SoundCloud
@@ -30,7 +30,15 @@ const api: OneCloudApi = {
   geniusStatus: () => ipcRenderer.invoke(IPC.lyricsGeniusStatus),
   geniusSave: (token?: string) => ipcRenderer.invoke(IPC.lyricsGeniusSave, token),
   findLyricsByLine: (line: string) => ipcRenderer.invoke(IPC.lyricsByLine, line),
-  loginWithToken: (input: string) => ipcRenderer.invoke(IPC.authToken, input),
+  soundcloudStatus: () => ipcRenderer.invoke(IPC.authStatus),
+  openWebAccount: mode=>ipcRenderer.invoke(IPC.webAccount,mode),
+  cancelLogin: () => ipcRenderer.invoke(IPC.authCancel),
+  onSessionExpired: cb => {
+    const listener=()=>cb();
+    ipcRenderer.on(IPC.sessionExpired,listener);
+    return ()=>{ipcRenderer.removeListener(IPC.sessionExpired,listener)};
+  },
+  cachedProfile: () => ipcRenderer.invoke(IPC.authCached),
   sysMem: () => ipcRenderer.invoke(IPC.sysMem),
 
   // локальные плейлисты
@@ -91,11 +99,16 @@ const api: OneCloudApi = {
   telegramSave: (config: { botToken?: string; chatId?: string }) => ipcRenderer.invoke(IPC.telegramSave, config ?? {}),
 
   // Настройки
+  loadCollection: () => ipcRenderer.invoke(IPC.collectionLoad),
+  saveCollection: (data) => ipcRenderer.invoke(IPC.collectionSave, data),
   loadSettings: () => ipcRenderer.invoke(IPC.settingsLoad),
   saveSettings: (settings: Settings) => ipcRenderer.invoke(IPC.settingsSave, settings),
+  flushSettings: (settings: Settings) => ipcRenderer.sendSync(IPC.settingsFlush, settings),
+  savePosition: (id, seconds) => ipcRenderer.send(IPC.positionSave, id, seconds),
 
   // Окно
   minimize: () => ipcRenderer.send(IPC.winMinimize),
+  setWindowFullscreen: (on) => ipcRenderer.send(IPC.winFullscreen,on),
   toggleMaximize: () => ipcRenderer.send(IPC.winToggleMax),
   close: () => ipcRenderer.send(IPC.winClose),
   isMaximized: () => ipcRenderer.invoke(IPC.winIsMaximized),

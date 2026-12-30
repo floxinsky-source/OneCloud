@@ -1,35 +1,54 @@
 // Слайс поиска: запрос, вкладки, результаты, вставленная ссылка SoundCloud.
 import type { StateCreator } from "zustand";
 import { api } from "../../api";
+import { readableMessage } from "../../lib/message";
 import { extractItems } from "../helpers";
 import type { AppStore, SearchSlice } from "../types";
 
-const SC_LINK = /^https:\/\/(www\.|m\.)?soundcloud\.com\//;
-let searchTimer: ReturnType<typeof setTimeout> | null = null;
-
-export const searchSlice: StateCreator<AppStore, [], [], SearchSlice> = (set, get) => ({
+export const SC_LINK = /^https:\/\/(?:(?:www|m|on)\.)?soundcloud\.com\//i;
+export const searchSlice: StateCreator<AppStore, [], [], SearchSlice> = (set, get) => {
+  let revision=0;
+  let active:number|null=null;
+  let searchTimer:ReturnType<typeof setTimeout>|null=null;
+  function invalidate(){
+    if(searchTimer)clearTimeout(searchTimer);
+    searchTimer=null;
+    return ++revision;
+  }
+  return {
   query: "",
   searchTab: "tracks",
   results: {},
   searching: false,
+  lineSearch:false,
+  searchError:"",
+  setLineSearch:(on)=>{
+    invalidate();
+    set({lineSearch:on,searching:false,searchError:""});
+    if(!on && !get().results[get().searchTab])void get().runSearch();
+  },
 
   setQuery: (q) => {
-    set({ query: q });
-    if (searchTimer) clearTimeout(searchTimer);
-    if (!q.trim()) {
-      set({ results: {}, searching: false });
-      return;
-    }
-    if (get().page !== "search") set({ page: "search" });
+    invalidate();
+    const link=SC_LINK.test(q.trim());
+    set({query:q, results:{},searching:false,searchError:"",lineSearch:!link && get().lineSearch});
+    if (!q.trim())return;
+    if (get().page!=="search")get().setPage("search");
+    if(link||get().lineSearch)return;
+    set({searching:true});
     searchTimer = setTimeout(() => void get().runSearch(), 400);
   },
 
   setSearchTab: (tab) => {
-    set({ searchTab: tab });
+    if(!get().lineSearch && get().searchTab===tab && active===revision)return;
+    invalidate();
+    set({searchTab:tab,searching:false,searchError:"",lineSearch:false});
     if (get().query.trim() && !get().results[tab]) void get().runSearch();
   },
 
   runSearch: async () => {
+    if(get().lineSearch || active===revision)return;
+    const stamp=invalidate();
     const q = get().query.trim();
     const tab = get().searchTab;
     if (!q) return;
@@ -38,15 +57,17 @@ export const searchSlice: StateCreator<AppStore, [], [], SearchSlice> = (set, ge
       await get().handleLink();
       return;
     }
-    set({ searching: true });
-    try {
-      const r = await api().search(q, tab);
-      if (get().query.trim() !== q || get().searchTab !== tab) return;
+    active=stamp;
+    set({searching:true,searchError:""});
+    try{
+      const r=await api().search(q, tab);
+      if (stamp !== revision || get().query.trim() !== q || get().searchTab !== tab) return;
       set({ results: { ...get().results, [tab]: { items: extractItems(r), next: r.next } } });
     } catch (err) {
-      get().toast(`Ошибка поиска: ${(err as Error).message}`, "error");
+      if(stamp===revision)set({searchError:readableMessage((err as Error).message)});
     } finally {
-      set({ searching: false });
+      if(stamp===active)active=null;
+      if (stamp === revision) set({ searching: false });
     }
   },
 
@@ -55,28 +76,31 @@ export const searchSlice: StateCreator<AppStore, [], [], SearchSlice> = (set, ge
     const q0 = get().query.trim();
     const entry = get().results[tab];
     if (!entry?.next || get().searching) return;
+    const stamp = ++revision;
     set({ searching: true });
     try {
       const r = await api().searchNext(entry.next);
       const cur = get().results[tab];
       // пользователь мог сменить вкладку/запрос, пока летел запрос — не примешиваем
-      if (!cur?.next || get().searchTab !== tab || get().query.trim() !== q0) return;
-      set({
-        results: { ...get().results, [tab]: { items: [...cur.items, ...extractItems(r)], next: r.next } },
-      });
+      if (stamp !== revision || !cur?.next || get().searchTab !== tab || get().query.trim() !== q0) return;
+      const combined=[...cur.items,...extractItems(r)];
+      const items=[...new Map(combined.map(item=>[(item as {id:number}).id,item])).values()];
+      set({ results:{...get().results,[tab]:{items,next:r.next===cur.next?null:r.next}} });
     } catch (err) {
-      get().toast(`Не удалось загрузить ещё: ${(err as Error).message}`, "error");
+      if(stamp===revision)get().toast(`Не удалось загрузить ещё: ${(err as Error).message}`, "error");
     } finally {
-      set({ searching: false });
+      if (stamp === revision) set({ searching: false });
     }
   },
 
   handleLink: async () => {
     const q = get().query.trim();
     if (!SC_LINK.test(q)) return;
-    set({ query: "", results: {}, searching: true });
+    const stamp = ++revision;
+    set({ query: "", results: {}, searching: true, lineSearch:false, searchError:"" });
     try {
       const r = await api().resolve(q);
+      if (revision !== stamp) return;
       if (r.type === "track") {
         // радио-режим: очередь доберётся похожими, чтобы prev/next работали
         get().playTrack(r.track);
@@ -85,7 +109,10 @@ export const searchSlice: StateCreator<AppStore, [], [], SearchSlice> = (set, ge
         await get().openPlaylistPage(r.playlist);
       }
     } catch (err) {
-      get().toast(`Ссылка не распознана: ${(err as Error).message}`, "error");
+      if (stamp === revision) get().toast(`Ссылка не распознана: ${(err as Error).message}`, "error");
+    } finally {
+      if (stamp === revision) set({ searching: false });
     }
   },
-});
+  };
+};

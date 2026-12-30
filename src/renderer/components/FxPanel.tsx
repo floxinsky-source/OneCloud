@@ -115,7 +115,7 @@ function Slider({
         <span className="text-white/85 tabular-nums">{display}</span>
       </div>
       <input
-        type="range"
+        type="range" aria-label={label}
         className="range w-full"
         style={{ ["--fill" as string]: `${((value - min) / (max - min)) * 100}%` }}
         min={min}

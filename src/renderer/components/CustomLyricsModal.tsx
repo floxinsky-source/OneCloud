@@ -28,7 +28,7 @@ export function CustomLyricsModal() {
       {customModal != null && (
         <motion.div
           key="custom-lyrics"
-          className="fixed inset-0 z-[60] flex items-center justify-center p-6"
+          role="dialog" aria-modal="true" aria-label="Свой текст" className="fixed inset-0 z-[60] flex items-center justify-center p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -57,7 +57,7 @@ export function CustomLyricsModal() {
                 {lyrics?.kind === "synced" && <OffsetControls compact />}
                 <button
                   className="p-2 rounded-xl text-white/60 hover:text-white hover:bg-white/[0.08] transition"
-                  title="Закрыть"
+                  aria-label="Закрыть"
                   onClick={closeCustomModal}
                 >
                   <CloseIcon size={16} />

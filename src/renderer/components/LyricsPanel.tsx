@@ -23,7 +23,7 @@ export function OffsetControls({ compact = false }: { compact?: boolean }) {
   const btn =
     "px-2 py-1 rounded-lg text-[11px] font-bold text-white/60 hover:text-white bg-white/[0.06] hover:bg-white/[0.12] transition";
   return (
-    <div className={`flex items-center gap-1 ${compact ? "" : "no-drag"}`} title="Сдвиг синхронизации текста (запоминается для трека)">
+    <div className={`flex items-center gap-1 ${compact ? "" : "no-drag"}`} aria-label="Сдвиг синхронизации текста (запоминается для трека)">
       <button className={btn} onClick={() => shift(-0.5)}>
         −0.5с
       </button>
@@ -32,7 +32,7 @@ export function OffsetControls({ compact = false }: { compact?: boolean }) {
       </button>
       <button
         className="p-1 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.12] transition"
-        title="Сбросить сдвиг"
+        aria-label="Сбросить сдвиг"
         onClick={reset}
       >
         <UndoIcon size={13} />
@@ -83,6 +83,7 @@ export function LyricsPanel({ centered = false }: { centered?: boolean }) {
     // панели и пропадать под соседними блоками (именно так «текст уходил за песни»)
     <div className="glass h-full min-h-0 flex flex-col p-6 overflow-hidden">
       <div className="flex items-center gap-3 mb-3 shrink-0">
+        <h2 className="flex-1 text-[14px] font-semibold text-white/70">Текст песни</h2>
         <LyricsTools />
       </div>
 
@@ -122,7 +123,7 @@ export function LyricsPanel({ centered = false }: { centered?: boolean }) {
               {markedNoLyrics
                 ? "Вы пометили: у этого трека нет текста.\nЕсли передумали — можно найти заново."
                 : !lyricsSource
-                  ? "Синхронного текста для этого трека не нашлось в LRCLIB.\nМожно выбрать из похожих вариантов, вставить свой текст/LRC или создать тайминги вручную."
+                  ? "Синхронный текст пока не найден.\nМожно выбрать из похожих вариантов, вставить свой текст/LRC или создать тайминги вручную."
                   : "Текст отсутствует."}
             </div>
             <div className="flex items-center gap-2.5 flex-wrap justify-center">

@@ -1,61 +1,43 @@
-// Карточка плейлиста: обложка, название, автор, количество треков, клик открывает страницу.
-import { motion } from "framer-motion";
+import { Bookmark, BookmarkCheck, HardDrive, Play } from "lucide-react";
 import { useApp } from "../store";
 import { formatMs, pluralTracks } from "../lib/format";
 import { Cover } from "./Cover";
-import { PlayIcon } from "./Icons";
 import type { ScPlaylist } from "../../shared/types";
 
-interface PlaylistCardProps {
-  playlist: ScPlaylist;
-  index?: number;
+const app = useApp.getState;
+
+export function PlaylistTabs({local = false}: {local?: boolean}) {
+  return <div className="oc-segments" role="group" aria-label="Виды плейлистов">
+    <button aria-pressed={!local} onClick={()=>app().setPage("playlists")}><Bookmark size={15}/>Коллекция</button>
+    <button aria-pressed={local} onClick={()=>app().setPage("mine")}><HardDrive size={15}/>На устройстве</button>
+  </div>;
 }
 
-export function PlaylistCard({ playlist, index = 0 }: PlaylistCardProps) {
-  const openPlaylistPage = useApp((s) => s.openPlaylistPage);
-  const playPlaylist = useApp((s) => s.playPlaylist);
-  const tracks = playlist.tracks ?? [];
+export function SavePlaylistButton({playlist, label}: {playlist: ScPlaylist; label?: boolean}) {
+  const saved = useApp(s=>s.savedPlaylists.some(p=>p.id===playlist.id));
+  const owner = useApp(s=>s.profile?.id === playlist.user?.id && Boolean(s.profile));
+  if (owner && !saved) return null;
+  const Icon = saved ? BookmarkCheck : Bookmark;
+  return <button className={label?"oc-secondary":"oc-icon"} aria-pressed={saved}
+    aria-label={saved ? "Убрать из сохранённых" : "Сохранить плейлист"}
+    onClick={e=>{ e.stopPropagation(); app().toggleSavedPlaylist(playlist); }}>
+    <Icon size={18}/>{label && (saved ? "Сохранено" : "Сохранить")}
+  </button>;
+}
 
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 18, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ type: "spring", stiffness: 300, damping: 26, delay: Math.min(index * 0.045, 0.5) }}
-      className="glass glass-hover p-3 flex items-center gap-3 cursor-pointer group"
-      onClick={() => void openPlaylistPage(playlist)}
-      title={playlist.title}
-    >
-      <Cover url={playlist.artwork_url} id={playlist.id} className="w-16 h-16 rounded-xl shrink-0" size="t120x120" />
-
-      <div className="min-w-0 flex-1">
-        <div className="text-[14px] font-bold truncate">{playlist.title}</div>
-        <div className="text-[12.5px] text-white/55 truncate mt-0.5">{playlist.user?.username ?? "—"}</div>
-        <div className="text-[11px] text-white/40 mt-1 flex items-center gap-2.5 tabular-nums">
-          <span>
-            {playlist.track_count} {pluralTracks(playlist.track_count)}
-          </span>
-          <span className="w-1 h-1 rounded-full bg-white/25" />
-          <span>{formatMs(playlist.duration)}</span>
-        </div>
-      </div>
-
-      {tracks.length > 0 && (
-        <motion.button
-          title="Играть плейлист"
-          className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0"
-          style={{ background: "linear-gradient(135deg, rgb(var(--oc-accent-rgb, 225, 6, 19)), color-mix(in srgb, rgb(var(--oc-accent-rgb, 225, 6, 19)) 70%, #000))", boxShadow: "0 4px 18px rgba(var(--oc-accent-rgb, 225, 6, 19),0.45)" }}
-          whileTap={{ scale: 0.88 }}
-          whileHover={{ scale: 1.08 }}
-          transition={{ type: "spring", stiffness: 500, damping: 22 }}
-          onClick={(e) => {
-            e.stopPropagation();
-            // playPlaylist сам докачивает полный плейлист, если треки — заглушки
-            void playPlaylist(playlist);
-          }}
-        >
-          <PlayIcon size={17} className="translate-x-[1px]" />
-        </motion.button>
-      )}
-    </motion.div>
-  );
+export function PlaylistCard({playlist}: {playlist: ScPlaylist; index?: number}) {
+  const count = playlist.track_count || playlist.tracks?.length || 0;
+  return <article className="oc-list-card">
+    <button className="oc-card-info" onClick={()=>void app().openPlaylistPage(playlist)}>
+      <Cover url={playlist.artwork_url || playlist.tracks?.[0]?.artwork_url} id={playlist.id} className="oc-list-cover" size="t120x120"/>
+      <span>
+        <strong>{playlist.title}</strong>
+        <small>{playlist.user?.username || "SoundCloud"}</small>
+        <small>{count} {pluralTracks(count)}{playlist.duration>0 && " · " + formatMs(playlist.duration)}</small>
+      </span>
+    </button>
+    <SavePlaylistButton playlist={playlist}/>
+    {count>0 && <button className="oc-icon oc-quick-play" aria-label="Играть плейлист"
+      onClick={()=>void app().playPlaylist(playlist)}><Play size={16} fill="currentColor"/></button>}
+  </article>;
 }

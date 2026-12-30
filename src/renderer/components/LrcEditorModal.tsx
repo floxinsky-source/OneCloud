@@ -184,7 +184,7 @@ export function LrcEditorModal() {
       {open && (
         <motion.div
           key="lrc-editor"
-          className="fixed inset-0 z-[60] flex items-center justify-center p-6"
+          role="dialog" aria-modal="true" aria-label="Редактор текста" className="fixed inset-0 z-[60] flex items-center justify-center p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -212,7 +212,7 @@ export function LrcEditorModal() {
               </div>
               <button
                 className="p-2 rounded-xl text-white/60 hover:text-white hover:bg-white/[0.08] transition"
-                title="Закрыть"
+                aria-label="Закрыть"
                 onClick={closeLrcEditor}
               >
                 <CloseIcon size={16} />
@@ -293,7 +293,7 @@ export function LrcEditorModal() {
                           className={`w-14 shrink-0 tabular-nums text-[12px] font-bold text-left ${
                             tapped ? "text-[rgb(var(--oc-accent-rgb,225,6,19))] hover:underline" : "text-white/30"
                           }`}
-                          title={tapped ? "Перемотать к этой строке" : "Нет тайминга"}
+                          aria-label={tapped ? "Перемотать к этой строке" : "Нет тайминга"}
                           onClick={() => {
                             if (times[i] != null) engine.seek(times[i] as number);
                             setCursor(i);
@@ -311,7 +311,7 @@ export function LrcEditorModal() {
                           <button
                             className="px-1.5 py-0.5 rounded-md text-[11px] font-bold text-white/55 hover:text-white hover:bg-white/[0.12] transition disabled:opacity-25"
                             disabled={!tapped}
-                            title="Раньше на 0.1с"
+                            aria-label="Раньше на 0.1с"
                             onClick={() => nudge(i, -0.1)}
                           >
                             −
@@ -319,7 +319,7 @@ export function LrcEditorModal() {
                           <button
                             className="px-1.5 py-0.5 rounded-md text-[11px] font-bold text-white/55 hover:text-white hover:bg-white/[0.12] transition disabled:opacity-25"
                             disabled={!tapped}
-                            title="Позже на 0.1с"
+                            aria-label="Позже на 0.1с"
                             onClick={() => nudge(i, 0.1)}
                           >
                             +
@@ -327,7 +327,7 @@ export function LrcEditorModal() {
                           <button
                             className="p-1 rounded-md text-white/45 hover:text-white hover:bg-white/[0.12] transition disabled:opacity-25"
                             disabled={!tapped}
-                            title="Убрать тайминг"
+                            aria-label="Убрать тайминг"
                             onClick={() =>
                               setTimes((prev) => {
                                 const next = [...prev];
@@ -342,7 +342,7 @@ export function LrcEditorModal() {
                         {isCursor && (
                           <button
                             className="p-1 rounded-lg text-white/60 hover:text-white hover:bg-white/[0.1] transition shrink-0"
-                            title={playing ? "Пауза" : "Играть"}
+                            aria-label={playing ? "Пауза" : "Играть"}
                             onClick={(e) => {
                               e.stopPropagation();
                               if (playing) engine.pause();
@@ -370,7 +370,7 @@ export function LrcEditorModal() {
                 className="px-3.5 py-2.5 rounded-xl text-[12.5px] font-semibold text-white/70 hover:text-white bg-white/[0.06] hover:bg-white/[0.12] transition flex items-center gap-1.5 disabled:opacity-40"
                 disabled={done === 0}
                 onClick={exportLrc}
-                title="Сохранить .lrc файлом в загрузки"
+                aria-label="Сохранить .lrc файлом в загрузки"
               >
                 <DownloadIcon size={14} /> Экспорт .lrc
               </button>
@@ -398,7 +398,7 @@ export function LrcEditorModal() {
                 style={{ background: "linear-gradient(135deg, rgb(var(--oc-accent-rgb, 225, 6, 19)), color-mix(in srgb, rgb(var(--oc-accent-rgb, 225, 6, 19)) 70%, #000))", boxShadow: "0 6px 22px rgba(var(--oc-accent-rgb, 225, 6, 19),0.4)" }}
                 disabled={busy || done === 0}
                 onClick={save}
-                title="Сохранить как свой текст (приоритетный источник для этого трека)"
+                aria-label="Сохранить как свой текст (приоритетный источник для этого трека)"
               >
                 {busy ? <Spinner size={14} /> : <CheckIcon size={15} />}
                 Сохранить

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { islandPrefs, stats } from "../islandBridge";
+import { useMemo } from "react";
+import { stats } from "../islandBridge";
 
 function top() {
   const list = Object.values(stats());
@@ -42,20 +42,10 @@ function saveCard() {
 }
 
 export function IslandStats() {
-  const [p, setP] = useState(islandPrefs);
-  const save = (next: typeof p) => {
-    localStorage.setItem("oc-island", JSON.stringify(next));
-    setP(next);
-  };
-  const t = top();
-  return (
-    <div className="glass p-5 flex flex-col gap-3 text-[13px]">
-      <b>Динамик айленд</b>
-      <label className="flex gap-2"><input type="checkbox" checked={p.on} onChange={(e) => save({ ...p, on: e.target.checked })} />Показывать (Ctrl+Alt+I — быстро спрятать, например в игре)</label>
-      <label className="flex gap-2 items-center">Размер<input type="range" className="range" min={0.8} max={1.2} step={0.1} value={p.scale} onChange={(e) => save({ ...p, scale: Number(e.target.value) })} /></label>
-      <b className="mt-2">Статистика за всё время: {t.total} мин</b>
-      {t.tracks.map((s) => <div key={s} className="truncate text-white/60">{s}</div>)}
-      <button className="self-start glass px-4 py-2 font-bold no-drag" onClick={saveCard}>Сохранить карточку</button>
-    </div>
-  );
+  const t = useMemo(top,[]);
+  return <div className="oc-stats">
+    <div><strong>{t.total} мин</strong><span>Время прослушивания на этом устройстве</span></div>
+    <button className="oc-secondary" onClick={saveCard}>Сохранить карточку</button>
+    {t.tracks.length>0 && <ol>{t.tracks.map((s,i)=><li key={i}>{s}</li>)}</ol>}
+  </div>;
 }

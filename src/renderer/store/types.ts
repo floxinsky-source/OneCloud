@@ -33,6 +33,7 @@ export type Page =
   | "likes"
   | "playlists"
   | "history"
+  | "moments"
   | "settings"
   | "playlist"
   | "mine"
@@ -51,6 +52,7 @@ export const PAGE_ORDER: Record<Page, number> = {
   playlists: 5,
   mine: 6,
   history: 7,
+  moments: 6.5,
   settings: 8,
   now: 9,
   playlist: 10,
@@ -113,7 +115,7 @@ export interface ShellSlice {
   openPicker: (track: ScTrack) => void;
   closePicker: () => void;
   createPlaylist: (title: string) => Promise<ScPlaylist | null>;
-  addTrackToPlaylist: (playlistId: number, trackId: number) => Promise<void>;
+  addTrackToPlaylist: (playlistId: number, trackId: number, track?: ScTrack) => Promise<void>;
   /** убрать трек из своего плейлиста SoundCloud (оптимистично, с откатом при ошибке) */
   removeTrackFromPlaylist: (playlistId: number, trackId: number) => Promise<void>;
   openMetaModal: (track: ScTrack) => void;
@@ -128,6 +130,8 @@ export interface ShellSlice {
 export interface NavSlice {
   page: Page;
   openPlaylist: ScPlaylist | null;
+  playlistLoading: boolean;
+  playlistError: string | null;
   backStack: NavEntry[];
   fwdStack: NavEntry[];
 
@@ -180,7 +184,13 @@ export interface NavSlice {
 
 // ---------- слайс: аккаунт и библиотека ----------
 
-export interface LibrarySlice {
+type LocalCollection = import("../../shared/types").Collection;
+export interface LibrarySlice extends LocalCollection {
+  toggleSavedPlaylist: (playlist: ScPlaylist) => void;
+  toggleMoment: () => void;
+  removeMoment: (moment: import("../../shared/types").Moment) => void;
+  playMoment: (moment: import("../../shared/types").Moment) => void;
+  useGuestLibrary: () => void;
   profile: Profile | null;
   /** подключённые сервисы (SoundCloud, Spotify, Яндекс Музыка, YouTube) */
   services: ServiceStatus[];
@@ -207,10 +217,10 @@ export interface LibrarySlice {
   localPlaylists: LocalPlaylist[];
 
   toggleLike: (track: ScTrack) => Promise<void>;
-  loadLikes: () => Promise<void>;
+  loadLikes: (quiet?: boolean) => Promise<void>;
   loadMoreLikes: () => Promise<void>;
-  loadPlaylists: () => Promise<void>;
-  loadHistory: () => Promise<void>;
+  loadPlaylists: (quiet?: boolean) => Promise<void>;
+  loadHistory: (quiet?: boolean) => Promise<void>;
   /** Тихая пересинхронизация аккаунта (фокус окна/возврат из свёрнутого состояния):
    *  без тостов об ошибках, лайки/плейлисты/история подтягиваются с сервера. */
   syncAccount: () => Promise<void>;
@@ -264,6 +274,7 @@ export interface PlayerSlice {
   setVolume: (v: number) => void;
   toggleMute: () => void;
   toggleShuffle: () => void;
+  setRepeat: (value:RepeatMode) => void;
   cycleRepeat: () => void;
   handleEnd: (natural: boolean) => void;
 }
@@ -311,6 +322,9 @@ export interface SearchSlice {
   searchTab: SearchType;
   results: Partial<Record<SearchType, { items: unknown[]; next: string | null }>>;
   searching: boolean;
+  lineSearch: boolean;
+  searchError: string;
+  setLineSearch: (on:boolean)=>void;
 
   setQuery: (q: string) => void;
   setSearchTab: (tab: SearchType) => void;

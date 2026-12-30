@@ -67,7 +67,7 @@ export function TrackMetaModal() {
     <AnimatePresence>
       {track && (
         <motion.div
-          className="fixed inset-0 z-[70] flex items-center justify-center p-6"
+          role="dialog" aria-modal="true" aria-label="Сведения о треке" className="fixed inset-0 z-[70] flex items-center justify-center p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -86,10 +86,10 @@ export function TrackMetaModal() {
             <div className="flex items-start gap-3 mb-4">
               <Cover url={track.artwork_url} id={track.id} className="w-14 h-14 rounded-xl shrink-0" size="t120x120" />
               <div className="min-w-0 flex-1">
-                <div className="text-[14px] font-extrabold truncate" title={track.title}>{track.title}</div>
+                <div className="text-[14px] font-extrabold truncate" aria-label={track.title}>{track.title}</div>
                 <div className="text-[12px] text-white/50 truncate">{track.user.username}</div>
               </div>
-              <button className="p-2 rounded-xl text-white/45 hover:text-white hover:bg-white/[0.09] transition" onClick={close} title="Закрыть (Esc)">
+              <button className="p-2 rounded-xl text-white/45 hover:text-white hover:bg-white/[0.09] transition" onClick={close} aria-label="Закрыть (Esc)">
                 <CloseIcon size={16} />
               </button>
             </div>
@@ -105,7 +105,7 @@ export function TrackMetaModal() {
                   className="text-[22px] leading-none transition"
                   style={{ color: meta.rating >= r ? "rgb(var(--oc-accent-rgb, 225, 6, 19))" : "rgba(255,255,255,0.18)" }}
                   onClick={() => setRating(r)}
-                  title={`Оценка ${r}`}
+                  aria-label={`Оценка ${r}`}
                 >
                   <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" style={{ display: "inline", verticalAlign: "-0.12em" }}><path d="m12 2 3 6.6 7 .8-5.2 4.8 1.5 7L12 17.6 5.7 21.2l1.5-7L2 9.4l7-.8Z" /></svg>
                 </motion.button>
@@ -119,7 +119,7 @@ export function TrackMetaModal() {
               {meta.tags.map((t) => (
                 <span key={t} className="px-2 py-1 rounded-lg text-[11.5px] font-bold bg-[rgba(var(--oc-accent-rgb,225,6,19),0.22)] border border-[rgba(var(--oc-accent-rgb,225,6,19),0.5)] flex items-center gap-1.5">
                   #{t}
-                  <button className="text-white/60 hover:text-white transition" onClick={() => removeTag(t)} title="Убрать тег">×</button>
+                  <button className="text-white/60 hover:text-white transition" onClick={() => removeTag(t)} aria-label="Убрать тег">×</button>
                 </span>
               ))}
               {!meta.tags.length && <span className="text-[12px] text-white/35">Тегов пока нет</span>}

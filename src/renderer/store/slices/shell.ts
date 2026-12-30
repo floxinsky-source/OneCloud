@@ -1,13 +1,19 @@
 // Слайс оболочки: инициализация, тосты, настройки UI, свечение, модалки
 // (меню/пикер/метаданные/справка), таймер сна. Остальные слайсы — в соседних файлах.
 import type { StateCreator } from "zustand";
+import { checkWhatsNew } from "../../lib/whatsNew";
+import { readableMessage } from "../../lib/message";
 import { engine } from "../../audio/engine";
 import { api } from "../../api";
 import { DEFAULT_PALETTE } from "../../lib/palette";
-import { DEFAULT_UI } from "../../../shared/types";
+import { DEFAULT_UI, type UiSettings } from "../../../shared/types";
 import { applyPalette, fadeOutAndStop, isStubTrack, hydrateStubs, persistSettings, setPendingResume, startPosPersist } from "../helpers";
 import type { AppStore, ShellSlice } from "../types";
 import type { ScPlaylist } from "../../../shared/types";
+
+function needsAnalysis(ui: UiSettings): boolean {
+  return ui.profile!=="ultra" && !ui.reduceMotion && (ui.visualizer || (ui.accentPulse && ui.bgAnimations));
+}
 
 let toastSeq = 1;
 let sleepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -33,9 +39,13 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
 
   // ---- тосты ----
   toast: (text, kind = "info", action) => {
+    text = readableMessage(text);
+    if (get().toasts.some(t => t.text === text && !action)) return;
+    if (kind === "error" && /подтвердить вход|подтвердите вход|подключите soundcloud/i.test(text)) {
+      action = { label: "Войти", run: () => get().openAccounts() };
+    }
     const id = toastSeq++;
-    set({ toasts: [...get().toasts, { id, text, kind, ...(action ? { action } : {}) }] });
-    setTimeout(() => get().dropToast(id), action ? 7500 : 5200);
+    set({ toasts: [...get().toasts.slice(-2), { id, text, kind, ...(action ? { action } : {}) }] });
   },
   dropToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
 
@@ -43,17 +53,20 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
   init: async () => {
     const s = await api().loadSettings().catch(() => null);
     if (s) {
-      const queue = s.queue ?? [];
+      const queue = Array.isArray(s.queue) ? s.queue.filter(t => t?.id) : [];
+      if (!queue.length && s.lastTrack?.id) queue.push(s.lastTrack);
       const index = Math.min(Math.max(s.index ?? 0, 0), Math.max(queue.length - 1, 0));
-      const current = s.lastTrack ?? queue[index] ?? null;
+      const current = queue[index] ?? null;
       const ui = { ...DEFAULT_UI, ...(s.ui ?? {}) };
       // защита от кривых/старых значений профиля/темы/фона из settings.json
       ui.profile = ui.profile === "lite" || ui.profile === "ultra" ? ui.profile : "classic";
       if (ui.fsBg !== "blood" && ui.fsBg !== "cover" && ui.fsBg !== "black") ui.fsBg = "blood";
       if (typeof ui.fsBlobs !== "boolean") ui.fsBlobs = true;
+      if(!/^#[0-9a-f]{6}$/i.test(ui.accentPreset))ui.accentPreset="auto";
+      if(!["winter","always","off"].includes(ui.snow))ui.snow="winter";
       if (typeof ui.fsGrain !== "boolean") ui.fsGrain = true;
       set({
-        volume: s.volume ?? ui.defaultVolume,
+        volume: ui.rememberVolume ? s.volume ?? ui.defaultVolume : ui.defaultVolume,
         muted: s.muted ?? false,
         shuffle: s.shuffle ?? false,
         repeat: s.repeat ?? "off",
@@ -62,7 +75,11 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
         current,
         ui,
         lyricOffsets: s.lyricOffsets ?? {},
+        lyricsOffset: current ? s.lyricOffsets?.[String(current.id)] ?? 0 : 0,
+        position: ui.autoResume && current && (s.lastPos ?? 0) > 5 ? (s.lastPos ?? 0) : 0,
+        duration: (current?.duration ?? 0) / 1000,
         localHistory: s.localHistory ?? [],
+        history: s.localHistory ?? [],
       });
       // автовозобновление: запоминаем сохранённую позицию, применится при первом
       // запуске воспроизведения восстановленного трека (без автоплея)
@@ -76,8 +93,19 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
     const stUi = get().ui;
     engine.setBaseRate(stUi.speed);
     engine.applyFx(stUi.fx);
-    engine.setVisualizer(stUi.visualizer);
+    engine.setVisualizer(needsAnalysis(stUi));
     if (stUi.outputDeviceId) void engine.setOutputDevice(stUi.outputDeviceId);
+
+    const [collection, profile] = await Promise.all([
+      api().loadCollection().catch(() => null), api().cachedProfile().catch(() => null),
+    ]);
+    if (collection) set({
+      savedPlaylists: Array.isArray(collection.savedPlaylists) ? collection.savedPlaylists : [],
+      guestLikes: Array.isArray(collection.guestLikes) ? collection.guestLikes : [],
+      moments: Array.isArray(collection.moments) ? collection.moments : [],
+    });
+    if (profile) set({ profile });
+    else get().useGuestLibrary();
 
     // локальные плейлисты — грузим сразу (работают и без входа)
     try {
@@ -126,8 +154,6 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
         if (cmd === "toggle") st.togglePlay();
         else if (cmd === "next") st.next();
         else if (cmd === "prev") st.prev();
-      else if (cmd === ("like" as string) && st.current) void st.toggleLike(st.current);
-      else if ((cmd as string).startsWith("seek:")) st.seek(Number((cmd as string).slice(5)) * st.duration);
         else if (cmd === "seek" && arg != null) st.seek(arg);
       },
       // поток всегда возвращает полный трек: если в очереди была заглушка из
@@ -137,6 +163,8 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
         if (!current || current.id !== full.id) return;
         const same =
           current.title === full.title &&
+          current.full_track===full.full_track &&
+          current.duration===full.duration &&
           current.artwork_url === full.artwork_url &&
           current.user?.username === full.user?.username &&
           current.playback_count === full.playback_count;
@@ -146,90 +174,63 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
       },
     });
 
+    api().onSessionExpired(()=>{
+      if(!get().profile)return;
+      get().useGuestLibrary();
+      void get().loadServices();
+      get().toast("Подтвердите вход в SoundCloud заново","error");
+    });
+
     // медиа-клавиши, трей и глобальные хоткеи (main -> renderer)
     api().onMedia((cmd) => {
       const st = get();
       if (cmd === "toggle") st.togglePlay();
       else if (cmd === "next") st.next();
       else if (cmd === "prev") st.prev();
-      else if (cmd === "like" && st.current && st.profile) void st.toggleLike(st.current);
+      else if (cmd === "like" && st.current) void st.toggleLike(st.current);
+      else if (cmd === "islandLyrics") st.setUi({ islandLyric: !st.ui.islandLyric });
+      else if (cmd.startsWith("seek:")) {
+        const fraction = Number(cmd.slice(5));
+        if (Number.isFinite(fraction)) st.seek(Math.max(0, Math.min(1, fraction)) * st.duration);
+      }
     });
 
     // периодическое сохранение позиции для автовозобновления (раз в 15с во время игры)
     startPosPersist();
 
-    // заставка: статус и завершение после восстановления сессии
-    try {
-      const profile = await api().restoreSession();
-      set({ profile });
-      api().splashStatus("Загрузка плейлистов...");
-      if (profile) {
-        await Promise.race([
-          Promise.all([get().loadLikes(), get().loadPlaylists(), get().loadHistory()]),
-          new Promise((r) => setTimeout(r, 7000)),
-        ]);
-      }
-    } catch {
-      // гостевой режим
-    }
+    // Заставка ждёт только локальных данных. Подтверждение входа идёт в фоне.
     api().splashDone();
-    set({ shown: true });
-    // подключённые сервисы + приветствие с выбором аккаунта при первом запуске
+    set({ shown: true, onboardingOpen: !get().ui.onboardingDone });
     void get().loadServices();
-
-    // ---- синхронизация аккаунта ----
-    // при возврате в окно тихо подтягиваем лайки/плейлисты/историю: данные
-    // всегда актуальны, даже если лайк поставили с телефона/официального сайта
+    if (profile) {
+      void api().restoreSession().then(restored => {
+        if (get().profile !== profile) return;
+        if (!restored) {
+          get().useGuestLibrary();
+          void get().loadServices();
+          get().toast("Подтвердите вход в SoundCloud заново", "error");
+          return;
+        }
+        if (restored.username !== profile.username || restored.avatar_url !== profile.avatar_url) set({ profile: restored });
+        void get().syncAccount();
+      }).catch(() => undefined);
+    }
     window.addEventListener("focus", () => {
-      const st = get();
-      if (st.profile) void st.syncAccount();
+      if (get().profile) void get().syncAccount();
     });
-    // страховка вечной сессии: если restoreSession при старте вернул null из-за
-    // сетевого сбоя (токен в main сохранён и НЕ удалён) — через 10с пробуем тихо ещё раз
-    if (!get().profile) {
-      setTimeout(() => {
-        void api()
-          .restoreSession()
-          .then((profile) => {
-            if (profile && !get().profile) {
-              set({ profile });
-              void get().syncAccount();
-              get().toast(`Сессия восстановлена: ${profile.username}`, "success");
-            }
-          })
-          .catch(() => undefined);
-      }, 10000);
-    }
-
-    try {
-      // окно аккаунтов показываем только ПОСЛЕ онбординга (иначе два окна одновременно);
-      // флаг ставится сам — новые пользователи сначала проходят визард
-      if (!get().profile && !localStorage.getItem("oc-welcome-done") && get().ui.onboardingDone) {
-        set({ accountsOpen: true, accountsWelcome: true });
-      }
-    } catch {
-      // localStorage недоступен — просто без приветствия
-    }
-
-    // онбординг-визард: первый запуск (или пока не пройдён) — показываем после заставки
-    if (!get().ui.onboardingDone) {
-      setTimeout(() => set({ onboardingOpen: true }), 800);
-    } else {
-      // «Что нового» — один раз на версию
-      import("../../lib/whatsNew").then(({ checkWhatsNew }) => {
-        if (checkWhatsNew()) set({ whatsNewOpen: true });
-      });
-    }
+    if (get().ui.onboardingDone && checkWhatsNew()) set({ whatsNewOpen:true });
   },
 
   setFullscreen: (on) => set({ fullscreen: on }),
 
   setUi: (patch) => {
-    const ui = { ...get().ui, ...patch };
+    if (Object.entries(patch).every(([key,value])=>get().ui[key as keyof typeof DEFAULT_UI]===value)) return;
+    const before = get().ui;
+    const ui = { ...before, ...patch };
     set({ ui });
     // громкость по умолчанию применяется только при следующем запуске —
     // слайдер в настройках не должен менять текущую громкость на ходу
-    persistSettings();
+    persistSettings(patch.closeToTray != null || patch.onboardingDone != null);
     // смена режима цветов пересчитывает свечение сразу (без перезапуска)
     if (patch.colorMode) {
       const track = get().current;
@@ -243,7 +244,7 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
     if (patch.speed != null) engine.setRate(patch.speed);
     // эффекты, визуализатор и устройство вывода применяются сразу
     if (patch.fx != null) engine.applyFx(get().ui.fx);
-    if (patch.visualizer != null) engine.setVisualizer(get().ui.visualizer);
+    if (needsAnalysis(before) !== needsAnalysis(ui)) engine.setVisualizer(needsAnalysis(ui));
     if (patch.outputDeviceId != null) void engine.setOutputDevice(get().ui.outputDeviceId);
   },
 
@@ -252,7 +253,11 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
 
   // ---- онбординг и «Что нового» ----
   startOnboarding: () => set({ onboardingOpen: true }),
-  closeOnboarding: () => set({ onboardingOpen: false }),
+  closeOnboarding: () => {
+    checkWhatsNew();
+    if (!get().ui.onboardingDone) get().setUi({onboardingDone:true});
+    set({ onboardingOpen: false });
+  },
   openWhatsNew: () => set({ whatsNewOpen: true }),
   closeWhatsNew: () => set({ whatsNewOpen: false }),
 
@@ -262,44 +267,41 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
 
   // ---- добавление в плейлист ----
   openPicker: (track) => {
-    // локальные плейлисты доступны без входа — пикер открываем всегда.
-    // Старый тост-«пугалка» по флагу oc-playlist-write убран: запись в плейлисты
-    // SoundCloud работает (PUT вместо PATCH/POST), а реальную ошибку показывает
-    // само действие; первый же успех сбрасывает устаревший флаг.
-    if (!get().profile && !get().playlists.length) void get().loadPlaylists().catch(() => undefined);
+    if (get().profile && !get().playlists.length) void get().loadPlaylists();
     set({ pickerFor: track });
   },
 
   closePicker: () => set({ pickerFor: null }),
 
   createPlaylist: async (title) => {
+    const owner=get().profile?.id;
+    if(!owner)return null;
     try {
       const playlist = await api().createPlaylist(title);
+      if(owner!==get().profile?.id)return null;
       set({ playlists: [playlist, ...get().playlists] });
-      // запись на SoundCloud снова работает — сбрасываем старый kill-switch,
-      // чтобы из тоста при открытии пикера больше не пугал «доступны только локальные»
-      localStorage.removeItem("oc-playlist-write");
       get().toast(`Плейлист «${title}» создан`, "success");
       return playlist;
     } catch (err) {
-      localStorage.setItem("oc-playlist-write", "no");
       get().toast(`Не удалось создать плейлист: ${(err as Error).message}`, "error");
       return null;
     }
   },
 
-  addTrackToPlaylist: async (playlistId, trackId) => {
+  addTrackToPlaylist: async (playlistId, trackId, picked) => {
     // трек из пикера — локально дописываем его в список плейлиста, чтобы
     // «Мои плейлисты» и открытая страница обновились без перезапроса
-    const track = get().pickerFor;
+    const track = picked ?? get().pickerFor;
+    const owner=get().profile?.id;
+    if(!owner)return;
     try {
       const ok = await api().addToPlaylist(playlistId, trackId);
+      if(get().profile?.id!==owner)return;
       if (ok) {
-        localStorage.removeItem("oc-playlist-write");
         const patchList = (p: ScPlaylist) =>
           p.tracks.some((t) => t.id === trackId)
             ? p
-            : { ...p, track_count: Math.max(p.track_count, p.tracks.length + 1), tracks: [...p.tracks, ...(track ? [track] : [])] };
+            : { ...p, duration:p.duration+(track?.duration??0), track_count: Math.max(p.track_count + 1, p.tracks.length + 1), tracks: [...p.tracks, ...(track ? [track] : [])] };
         set({
           playlists: get().playlists.map((p) => (p.id === playlistId ? patchList(p) : p)),
         });
@@ -308,48 +310,33 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
         get().toast("Добавлено в плейлист", "success");
       } else get().toast("Трек уже в этом плейлисте");
     } catch (err) {
-      localStorage.setItem("oc-playlist-write", "no");
-      get().toast(`Не удалось добавить в плейлист: ${(err as Error).message}`, "error");
+      get().toast((err as Error).message, "error");
+      return;
     }
-    set({ pickerFor: null });
+    if (get().pickerFor === track) set({ pickerFor: null });
   },
 
   removeTrackFromPlaylist: async (playlistId, trackId) => {
-    const removeFrom = (p: ScPlaylist): ScPlaylist =>
-      p.tracks.some((t) => t.id === trackId)
-        ? { ...p, track_count: Math.max(0, p.track_count - 1), tracks: p.tracks.filter((t) => t.id !== trackId) }
-        : p;
-    // оптимистично: убираем сразу, при ошибке откатываем
-    const prevPlaylists = get().playlists;
-    const prevOpen = get().openPlaylist;
-    const removedTrack = prevOpen?.tracks.find((t) => t.id === trackId) ?? prevPlaylists.find((p) => p.id === playlistId)?.tracks.find((t) => t.id === trackId) ?? null;
-    set({
-      playlists: prevPlaylists.map((p) => (p.id === playlistId ? removeFrom(p) : p)),
-      openPlaylist: prevOpen && prevOpen.id === playlistId ? removeFrom(prevOpen) : prevOpen,
-    });
+    const owner=get().profile?.id;
+    if(!owner)return;
+    const removedTrack=get().openPlaylist?.tracks.find(t=>t.id===trackId);
+    const remove = (p:ScPlaylist) => {
+      if(p.id!==playlistId)return p;
+      const idx=p.tracks.findIndex(t=>t.id===trackId);
+      const tracks=p.tracks.slice();
+      if(idx>=0)tracks.splice(idx,1);
+      return {...p,tracks,duration:Math.max(0,p.duration-(removedTrack?.duration??0)),track_count:Math.max(tracks.length,p.track_count-1)};
+    };
     try {
-      await api().removeFromPlaylist(playlistId, trackId);
-      get().toast("Убрано из плейлиста", "success", {
-        label: "Отменить",
-        run: () => {
-          const st = get();
-          const addBack = (p: ScPlaylist): ScPlaylist =>
-            p.tracks.some((t) => t.id === trackId)
-              ? p
-              : { ...p, track_count: Math.max(p.track_count, p.tracks.length + 1), tracks: [...p.tracks, ...(removedTrack ? [removedTrack] : [])] };
-          set({
-            playlists: st.playlists.map((p) => (p.id === playlistId ? addBack(p) : p)),
-            openPlaylist: st.openPlaylist && st.openPlaylist.id === playlistId ? addBack(st.openPlaylist) : st.openPlaylist,
-          });
-          void api()
-            .addToPlaylist(playlistId, trackId)
-            .catch(() => st.toast("Не удалось вернуть трек на SoundCloud — он вернётся при синхронизации", "error"));
-          st.toast("Вернули в плейлист", "success");
-        },
-      });
-    } catch (err) {
-      set({ playlists: prevPlaylists, openPlaylist: prevOpen });
-      get().toast(`Не удалось убрать из плейлиста: ${(err as Error).message}`, "error");
+      await api().removeFromPlaylist(playlistId,trackId);
+      if(get().profile?.id!==owner)return;
+      set(s=>({playlists:s.playlists.map(remove),openPlaylist:s.openPlaylist?remove(s.openPlaylist):null}));
+      get().toast("Убрано из плейлиста","success",removedTrack?{
+        label:"Вернуть в конец",
+        run:()=>{if(get().profile?.id===owner)void get().addTrackToPlaylist(playlistId,trackId,removedTrack);}
+      }:undefined);
+    } catch(err) {
+      get().toast("Не удалось убрать трек. "+(err as Error).message,"error");
     }
   },
 

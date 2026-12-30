@@ -45,12 +45,12 @@ describe("profileAllows", () => {
   it("Lite оставляет айленд-караоке и пульс, но отключает визуализатор и жидкий бар", () => {
     expect(profileAllows("lite", "islandLyric")).toBe(true);
     expect(profileAllows("lite", "accentPulse")).toBe(true);
-    expect(profileAllows("lite", "visualizer")).toBe(false);
+    expect(profileAllows("lite", "visualizer")).toBe(true);
     expect(profileAllows("lite", "liquidBar")).toBe(false);
   });
   it("Ultra-Lite глушит всё перечисленное", () => {
     for (const f of ["visualizer", "accentPulse", "islandLyric", "liquidBar"] as const) {
-      expect(profileAllows("ultra", f)).toBe(false);
+      expect(profileAllows("ultra", f)).toBe(f === "islandLyric");
     }
   });
 });

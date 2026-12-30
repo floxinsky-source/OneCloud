@@ -149,7 +149,7 @@ export function TapSyncModal() {
       {open && (
         <motion.div
           key="tap-sync"
-          className="fixed inset-0 z-[60] flex items-center justify-center p-6"
+          role="dialog" aria-modal="true" aria-label="Тайминг текста" className="fixed inset-0 z-[60] flex items-center justify-center p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -177,7 +177,7 @@ export function TapSyncModal() {
               </div>
               <button
                 className="p-2 rounded-xl text-white/60 hover:text-white hover:bg-white/[0.08] transition"
-                title="Закрыть"
+                aria-label="Закрыть"
                 onClick={closeTapSync}
               >
                 <CloseIcon size={16} />
@@ -263,7 +263,7 @@ export function TapSyncModal() {
                         {isCursor && !playing && (
                           <button
                             className="p-1 rounded-lg text-white/60 hover:text-white hover:bg-white/[0.1] transition shrink-0"
-                            title={playing ? "Пауза" : "Играть"}
+                            aria-label={playing ? "Пауза" : "Играть"}
                             onClick={(e) => {
                               e.stopPropagation();
                               if (playing) engine.pause();
@@ -334,7 +334,7 @@ export function TapSyncModal() {
                 style={{ background: "linear-gradient(135deg, rgb(var(--oc-accent-rgb, 225, 6, 19)), color-mix(in srgb, rgb(var(--oc-accent-rgb, 225, 6, 19)) 70%, #000))", boxShadow: "0 6px 22px rgba(var(--oc-accent-rgb, 225, 6, 19),0.4)" }}
                 disabled={busy || done === 0}
                 onClick={save}
-                title="Сохранить как LRC (свой текст)"
+                aria-label="Сохранить как LRC (свой текст)"
               >
                 {busy ? <Spinner size={14} /> : <CheckIcon size={15} />}
                 Сохранить LRC

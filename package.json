@@ -1,7 +1,7 @@
 {
   "name": "onecloud-music",
   "productName": "OneCloud music",
-  "version": "1.7.5",
+  "version": "2.0.0",
   "description": "OneCloud music — клиент SoundCloud с синхронными текстами песен",
   "author": "OneCloud",
   "license": "MIT",
@@ -10,11 +10,17 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "vite build",
-    "build:main": "vite build --config vite.main.config.ts && node scripts/build-preload.mjs",
+    "build:main": "vite build --config vite.main.config.mts && node scripts/build-preload.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
+    "test:ui": "electron scripts/smoke.cjs --flow --island",
+    "test:ui:first": "electron scripts/smoke.cjs --tour --wallpaper",
+    "test:ui:member": "electron scripts/smoke.cjs --flow --member --island",
+    "test:ui:radio": "electron scripts/smoke.cjs --radio",
+    "test:ipc": "node scripts/audit-ipc.mjs",
+    "test:session": "node scripts/check-session.cjs",
     "icons": "node scripts/make-icons.cjs",
-    "dist": "npm run typecheck && npm run test && npm run build && npm run build:main && electron-builder --config electron-builder.yml",
+    "dist": "npm run typecheck && npm run test && npm run build && npm run build:main && electron-builder --config electron-builder.yml --publish never",
     "dist:publish": "npm run typecheck && npm run test && npm run build && npm run build:main && electron-builder --config electron-builder.yml --publish always"
   },
   "dependencies": {
@@ -31,6 +37,7 @@
     "electron-builder": "^26.18.0",
     "framer-motion": "^14.14.0",
     "hls.js": "^1.7.4",
+    "lucide-react": "^1.96.0",
     "node-vibrant": "^4.0.4",
     "png-to-ico": "^3.0.2",
     "react": "^19.3.1",

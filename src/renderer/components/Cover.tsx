@@ -25,7 +25,7 @@ interface CoverProps {
 export function Cover({ url, id, className = "", style, shrinkOnPause = false, animated = false, size = "t500x500" }: CoverProps) {
   // обложки в списках не подписываются на playing — React пропускает их при смене состояния плеера
   const live = animated || shrinkOnPause;
-  const playing = useApp((s) => (live ? s.playing : false));
+  const playing = useApp((s) => live && !s.ui.reduceMotion && s.ui.profile === 'classic' && s.playing);
   const big = bigArtwork(url, size) ?? url ?? null;
 
   // цепочка источников: сначала крупная версия, затем исходная (она точно существует)
@@ -42,6 +42,12 @@ export function Cover({ url, id, className = "", style, shrinkOnPause = false, a
   const src = sources[Math.min(tried, sources.length - 1)] ?? null;
   const failed = sources.length > 0 && tried >= sources.length;
 
+  if (!live) {
+    return <div className={`oc-static-cover ${className}`} style={style}>
+      {src && !failed ? <img src={src} alt="" className="oc-cover-img" loading="lazy" decoding="async" draggable={false}
+        onError={()=>setTried(i=>i+1)}/> : <StarLogo size={24}/>}
+    </div>;
+  }
   return (
     <div className={`relative overflow-hidden bg-[#0c0c0d] ${className}`} style={style}>
       <AnimatePresence mode="popLayout" initial={false}>
@@ -79,7 +85,7 @@ export function Cover({ url, id, className = "", style, shrinkOnPause = false, a
                 style={{ background: "radial-gradient(120% 90% at 50% 0%, rgba(var(--oc-accent-rgb, 225, 6, 19),0.14), rgba(12,12,13,1) 70%)" }}
               >
                 <StarLogo size={44} />
-                <span className="text-[11px] tracking-wide">нет обложки</span>
+
               </div>
             )}
           </motion.div>

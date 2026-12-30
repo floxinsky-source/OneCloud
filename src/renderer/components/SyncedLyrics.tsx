@@ -10,10 +10,40 @@
 // KinoLyrics — режимы «Кино» (одна огромная строка) и «Минимал» (3 строки).
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { lineIndex } from "../lib/lineAt";
 import { engine } from "../audio/engine";
 import { useTranslations } from "../lib/translation";
 import { useApp } from "../store";
 import type { LyricsLine, UiSettings } from "../../shared/types";
+
+// В паузе достаточно одного кадра при изменении позиции или настроек.
+// Скрытая вкладка ничего не рисует. Частоту кадров ограничиваем по профилю.
+function lyricClock(paint:()=>void){
+  let raf=0;
+  let last=-Infinity;
+  function tick(now:number){
+    raf=0;
+    if(document.hidden)return;
+    const s=useApp.getState();
+    if(s.playing)raf=requestAnimationFrame(tick);
+    const fps=s.ui.profile==="classic" && !s.ui.reduceMotion?60:30;
+    if(s.playing && now-last < 1000/fps-1)return;
+    last=now;paint();
+  }
+  function wake(){ if(!raf && !document.hidden)raf=requestAnimationFrame(tick); }
+  const unsubscribe=useApp.subscribe((s,prev)=>{
+    if(s.playing!==prev.playing || (!s.playing && s.position!==prev.position) || s.ui!==prev.ui || s.lyricsOffset!==prev.lyricsOffset)wake();
+  });
+  window.addEventListener("resize",wake);
+  document.addEventListener("visibilitychange",wake);
+  wake();
+  return ()=>{unsubscribe();cancelAnimationFrame(raf);window.removeEventListener("resize",wake);document.removeEventListener("visibilitychange",wake)};
+}
+function lyricTime() {
+  const st=useApp.getState();
+  const sec=st.playing && st.current?.id===engine.id?engine.heardTime:st.position;
+  return sec+st.lyricsOffset+st.ui.lookaheadMs/1000;
+}
 
 type Variant = "panel" | "fullscreen";
 
@@ -24,10 +54,10 @@ type PaintMode = "future" | "done" | "past" | "active";
 
 const ACC = "var(--oc-accent-rgb, 225, 6, 19)";
 /** цвет спетой части: акцент обложки, чуть осветлённый, чтобы читался на тёмном фоне */
-const SUNG = `color-mix(in srgb, rgb(${ACC}) 64%, #fff)`;
+const SUNG = `color-mix(in srgb, rgb(${ACC}) 38%, #fff)`;
 /** уже ушедшие строки: тот же цвет, но спокойнее */
 const SUNG_PAST = `color-mix(in srgb, rgb(${ACC}) 40%, #fff)`;
-const DIM = "rgba(255,255,255,0.26)";
+const DIM = "rgba(255,255,255,0.78)";
 /** ширина мягкой кромки заливки, % ширины слова */
 const EDGE = 9;
 
@@ -111,7 +141,7 @@ function styleLine(el: HTMLElement, dist: number, anim: Anim = "smooth"): void {
   const abs = Math.min(Math.abs(dist), 6);
   const focus = anim === "focus";
   el.dataset.active = dist === 0 ? "1" : "0";
-  el.style.opacity = dist === 0 ? "1" : String(Math.max(focus ? 0.18 : 0.34, 0.85 - abs * (focus ? 0.22 : 0.12)));
+  el.style.opacity = dist === 0 ? "1" : String(Math.max(focus ? 0.15 : 0.28, 0.72 - abs * (focus ? 0.22 : 0.14)));
   el.style.filter = dist === 0 ? "none" : `blur(${Math.min(abs * (focus ? 1.2 : 0.5), focus ? 5 : 2)}px)`;
   const activeScale = focus ? 1.09 : anim === "neon" ? 1.04 : 1.055;
   el.style.transform =
@@ -182,6 +212,7 @@ export function SyncedLyrics({ variant, centered = false }: { variant: Variant; 
     if (!container) return;
     cancelScroll();
     lastTarget.current = target;
+    if(useApp.getState().ui.reduceMotion || useApp.getState().ui.profile==="ultra"){container.scrollTop=target;return;}
     const anim = { raf: 0, pos: container.scrollTop, vel: 0, target, last: performance.now() };
     scrollAnim.current = anim;
     const step = () => {
@@ -215,22 +246,12 @@ export function SyncedLyrics({ variant, centered = false }: { variant: Variant; 
   useEffect(() => {
     // панель скрыта полноэкранным текстом — не тратим кадры (эффект перезапустится при возврате)
     if (panelHidden) return;
-    let raf = 0;
-    const loop = () => {
-      // без текста кадров не планируем — эффект перезапустится, когда текст придёт
-      if (!lines.length) return;
-      raf = requestAnimationFrame(loop);
-      const st = useApp.getState();
-      // heardTime — позиция с поправкой на задержку аудио-графа (то, что слышно сейчас),
-      // плюс посдвиг конкретного трека и опережение подсветки из настроек
-      const t = engine.heardTime + st.lyricsOffset + st.ui.lookaheadMs / 1000;
-      const an = st.ui.lyricsAnim;
-
-      let idx = 0;
-      for (let i = 0; i < lines.length; i++) {
-        if (lines[i].time <= t) idx = i;
-        else break;
-      }
+    if(!lines.length)return;
+    let recenter=true;
+    const stop=lyricClock(()=>{
+      const t=lyricTime();
+      const an=useApp.getState().ui.lyricsAnim;
+      const idx=Math.max(0,lineIndex(lines,t));
 
       // смена стиля анимации «на лету» — перекрасить все строки
       if (an !== prevAnim.current) {
@@ -239,6 +260,7 @@ export function SyncedLyrics({ variant, centered = false }: { variant: Variant; 
       }
 
       if (idx !== prevIdx.current) {
+        cancelScroll();
         // перекраска всех строк: прошлые — пропеты, будущие — тусклые (работает и при перемотке назад)
         lineEls.current.forEach((el, i) => {
           if (el) styleLine(el, i - idx, an);
@@ -290,17 +312,18 @@ export function SyncedLyrics({ variant, centered = false }: { variant: Variant; 
         const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
         const raw = el ? el.offsetTop - container.clientHeight * 0.4 : 0;
         const target = Math.max(0, Math.min(raw, maxScroll));
-        if (Math.abs(container.scrollTop - target) > 6 && target !== lastTarget.current) {
+        if (recenter) {
+          container.scrollTop=target;lastTarget.current=target;recenter=false;
+        } else if (Math.abs(container.scrollTop - target) > 6 && target !== lastTarget.current) {
           springScrollTo(target);
         } else if (Math.abs(container.scrollTop - lastTarget.current) > 8 && Math.abs(target - lastTarget.current) <= 1) {
           // пользователь отскроллил во время паузы — плавно возвращаемся
           springScrollTo(lastTarget.current);
         }
       }
-    };
-    raf = requestAnimationFrame(loop);
+    });
     return () => {
-      cancelAnimationFrame(raf);
+      stop();
       cancelScroll();
     };
   }, [lines, hasDots, lineEnds, panelHidden]);
@@ -331,6 +354,7 @@ export function SyncedLyrics({ variant, centered = false }: { variant: Variant; 
               }}
               className={`lyr-line ${variant === "fullscreen" ? "lyr-xl" : "lyr-panel"} text-white font-extrabold leading-tight`}
               data-active={i === 0 ? "1" : "0"}
+              role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onLineClick(line)}}}
               onClick={() => onLineClick(line)}
             >
               {line.words.length > 0
@@ -346,7 +370,7 @@ export function SyncedLyrics({ variant, centered = false }: { variant: Variant; 
                       {w.word}
                     </span>
                   ))
-                : "\u00A0"}
+                : line.text || "\u00A0"}
             </div>
             {translations.get(i) && (
               <div className="lyr-translate" onClick={() => onLineClick(line)}>
@@ -398,26 +422,17 @@ export function KinoLyrics({ mode }: { mode: "kino" | "minimal" }) {
   useEffect(() => {
     idxRef.current = 0;
     setIdx(0);
-    wordEls.current = [];
   }, [lines]);
 
   useEffect(() => {
     if (!lines.length) return;
-    let raf = 0;
-    const loop = () => {
-      raf = requestAnimationFrame(loop);
-      const st = useApp.getState();
-      // heardTime — компенсация задержки Web Audio (то же, что и в SyncedLyrics)
-      const t = engine.heardTime + st.lyricsOffset + st.ui.lookaheadMs / 1000;
-      let cur = 0;
-      for (let i = 0; i < lines.length; i++) {
-        if (lines[i].time <= t) cur = i;
-        else break;
-      }
+    return lyricClock(()=>{
+      const st=useApp.getState();
+      const t=lyricTime();
+      const cur=Math.max(0,lineIndex(lines,t));
       if (cur !== idxRef.current) {
         idxRef.current = cur;
         setIdx(cur);
-        wordEls.current = [];
         return;
       }
       // покраска слов активной строки
@@ -434,10 +449,8 @@ export function KinoLyrics({ mode }: { mode: "kino" | "minimal" }) {
           else paintWord(span, "future", 0, an);
         }
       }
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [lines]);
+    });
+  }, [lines, idx]);
 
   if (!lines.length) return null;
 
@@ -470,7 +483,7 @@ export function KinoLyrics({ mode }: { mode: "kino" | "minimal" }) {
         </span>
       ))
     ) : (
-      "\u00A0"
+      line.text || "\u00A0"
     );
 
   if (mode === "kino") {

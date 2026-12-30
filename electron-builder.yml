@@ -5,6 +5,9 @@ appId: com.onecloud.music
 productName: OneCloud music
 executableName: OneCloud music
 asar: true
+protocols:
+  - name: OneCloud
+    schemes: [onecloud]
 compression: maximum
 
 # Автообновления (electron-updater): релизы публикуются на GitHub Releases.

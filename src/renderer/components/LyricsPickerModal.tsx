@@ -79,7 +79,7 @@ export function LyricsPickerModal() {
     <AnimatePresence>
       {open && current && (
         <motion.div
-          className="fixed inset-0 z-[70] flex items-center justify-center p-6"
+          role="dialog" aria-modal="true" aria-label="Выбор текста" className="fixed inset-0 z-[70] flex items-center justify-center p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -106,7 +106,7 @@ export function LyricsPickerModal() {
               <button
                 className="p-2 rounded-xl text-white/55 hover:text-white hover:bg-white/[0.09] transition"
                 onClick={close}
-                title="Закрыть (Esc)"
+                aria-label="Закрыть (Esc)"
               >
                 <CloseIcon size={16} />
               </button>
@@ -260,7 +260,7 @@ export function LyricsPickerModal() {
               <button
                 className="px-4 py-2 rounded-xl text-[12px] font-bold text-white/60 hover:text-white bg-white/[0.05] border border-white/[0.1] hover:bg-white/[0.1] transition flex items-center gap-2"
                 onClick={() => void markNo()}
-                title="Больше не искать текст для этого трека автоматически"
+                aria-label="Больше не искать текст для этого трека автоматически"
               >
                 <CheckIcon size={14} />
                 Нет текста у этого трека

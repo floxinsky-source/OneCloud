@@ -37,8 +37,18 @@ export function ProgressBar({ position, duration, onSeek, className = "" }: Prog
   return (
     <div
       ref={ref}
+      role="slider" aria-label="Позиция воспроизведения" aria-valuenow={Math.round(shownPos)}
+      aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuetext={formatTime(shownPos)}
+      tabIndex={duration>0?0:-1}
+      onKeyDown={e=>{
+        if (e.key==="ArrowLeft" || e.key==="ArrowRight") {
+          e.preventDefault();
+          onSeek(Math.max(0, Math.min(dur, position + (e.key==="ArrowLeft" ? -5 : 5))));
+        }
+      }}
       className={`pbar ${pulse ? "beat" : ""} ${dragging ? "dragging" : ""} ${className}`}
       onPointerDown={(e) => {
+        if (duration<=0 || e.button!==0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         setDragging(true);
         setDragPos(posFromEvent(e.clientX));

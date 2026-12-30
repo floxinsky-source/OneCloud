@@ -7,7 +7,7 @@ import { engine } from "../audio/engine";
 import { api } from "../api";
 import { paletteFor } from "../lib/palette";
 import type { AppStore } from "./types";
-import type { LyricsResult, LyricsLine, LyricsWord, ScTrack, TrackPalette } from "../../shared/types";
+import type { LyricsResult, LyricsLine, LyricsWord, ScTrack, TrackPalette, Settings } from "../../shared/types";
 
 type AppStoreHook = UseBoundStore<StoreApi<AppStore>>;
 
@@ -61,7 +61,7 @@ export function pickRandom(length: number, notIndex: number): number {
 }
 
 export function extractItems(r: { type: string; tracks?: unknown[]; playlists?: unknown[]; users?: unknown[] }): unknown[] {
-  return r.tracks ?? r.playlists ?? r.users ?? [];
+  return r.type==="playlists"?r.playlists??[]:r.type==="users"?r.users??[]:r.tracks??[];
 }
 
 /**
@@ -98,16 +98,15 @@ export function sanitizeLyrics(result: LyricsResult | null | undefined): LyricsR
     lines.push({ time, text, words: sanitizeWords(l.words, time) });
   }
   if (!lines.length) return { ...empty, plain };
+  if (result.kind!=="plain")lines.sort((a,b)=>a.time-b.time);
   return { ...result, lines };
 }
 
 // ---------- persist настроек ----------
 
-export function persistSettings(): void {
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
+function snapshot(): Settings {
     const s = app().getState();
-    void api().saveSettings({
+    return {
       volume: s.volume,
       muted: s.muted,
       shuffle: s.shuffle,
@@ -119,8 +118,27 @@ export function persistSettings(): void {
       lyricOffsets: s.lyricOffsets,
       localHistory: s.localHistory,
       lastPos: Math.max(0, Math.floor(s.position || 0)),
-    });
-  }, 600);
+    };
+}
+
+export function persistSettings(immediate=false): void {
+  if (saveTimer) clearTimeout(saveTimer);
+  const save=()=>{
+    saveTimer=null;
+    void api().saveSettings(snapshot()).catch(()=>app().getState().toast("Не удалось сохранить настройки на диске","error"));
+  };
+  if(immediate)save();
+  else saveTimer=setTimeout(save,420);
+}
+
+// Only a closing renderer must wait for a reply. A pending timer would be
+// discarded by Chromium when the user quits right after changing a preference.
+function saveBeforeExit():void{
+  const state=app().getState();
+  if (!state.shown || (!saveTimer && !(state.current && state.ui.autoResume))) return;
+  if(saveTimer)clearTimeout(saveTimer);
+  saveTimer=null;
+  api().flushSettings(snapshot());
 }
 
 // ---------- автовозобновление после перезапуска ----------
@@ -144,9 +162,12 @@ export function consumePendingResume(): number {
 /** Запускает периодическое сохранение позиции (раз в 15с во время воспроизведения). */
 export function startPosPersist(): void {
   if (posPersistTimer) return;
+  window.addEventListener("beforeunload",saveBeforeExit);
   posPersistTimer = setInterval(() => {
     const s = app().getState();
-    if (s.playing && s.current) persistSettings();
+    if (s.ui.autoResume && s.playing && s.current && !saveTimer) {
+      api().savePosition(s.current.id, Math.max(0, Math.floor(s.position || 0)));
+    }
   }, 15000);
 }
 
@@ -253,6 +274,9 @@ export function switchTo(track: ScTrack, index: number, queue: ScTrack[]): void 
     related: [],
     relatedFor: null,
     localHistory,
+    history: mergeHistory(localHistory, st.history),
+    position: 0,
+    duration: track.duration / 1000,
   });
   // новый трек — сохранённая позиция прошлой сессии больше не актуальна
   pendingResumeSec = 0;
@@ -319,12 +343,13 @@ export async function hydrateStubs(): Promise<void> {
 
 /** Предзагрузка следующего трека: поток — сразу, текст — чуть позже (кэш в main). */
 export function schedulePrefetch(queue: ScTrack[], index: number): void {
+  if (prefetchLyricsTimer) clearTimeout(prefetchLyricsTimer);
+  if (app().getState().shuffle || app().getState().repeat === "one") return;
   const nextIndex = index + 1 < queue.length ? index + 1 : -1;
   if (nextIndex < 0) return;
   const next = queue[nextIndex];
   if (!next || next.id === app().getState().current?.id) return;
   void engine.prefetch(next);
-  if (prefetchLyricsTimer) clearTimeout(prefetchLyricsTimer);
   prefetchLyricsTimer = setTimeout(() => {
     prefetchLyricsTimer = null;
     void api()

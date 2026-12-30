@@ -68,7 +68,7 @@ export function DuplicatesModal({ tracks, onApply, onClose }: Props) {
   return (
     <AnimatePresence>
       <motion.div
-        className="fixed inset-0 z-[72] flex items-center justify-center p-6"
+        role="dialog" aria-modal="true" aria-label="Повторы" data-local-dialog="" className="fixed inset-0 z-[72] flex items-center justify-center p-6"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -86,7 +86,7 @@ export function DuplicatesModal({ tracks, onApply, onClose }: Props) {
         >
           <div className="flex items-center justify-between mb-1">
             <div className="text-[16px] font-extrabold">Дубликаты</div>
-            <button className="p-2 rounded-xl text-white/45 hover:text-white hover:bg-white/[0.09] transition" onClick={onClose} title="Закрыть (Esc)">
+            <button className="p-2 rounded-xl text-white/45 hover:text-white hover:bg-white/[0.09] transition" onClick={onClose} aria-label="Закрыть (Esc)">
               <CloseIcon size={16} />
             </button>
           </div>

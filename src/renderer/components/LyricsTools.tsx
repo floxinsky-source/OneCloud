@@ -28,14 +28,7 @@ const MODES: { key: UiSettings["lyricsMode"]; label: string }[] = [
   { key: "minimal", label: "Минимал" },
 ];
 
-const SCENES: { key: UiSettings["vizScene"]; label: string; hint: string }[] = [
-  { key: "aurora", label: "Аврора", hint: "Северное сияние плывёт и дышит от баса" },
-  { key: "bokeh", label: "Боке", hint: "Мягкие огни ночного города" },
-  { key: "stars", label: "Космос", hint: "Полёт сквозь звёзды, рывок на каждый удар" },
-  { key: "rings", label: "Кольцо", hint: "Спектр вокруг обложки и волны от баса" },
-  { key: "embers", label: "Искры", hint: "Светлячки поднимаются в такт музыке" },
-  { key: "rays", label: "Лучи", hint: "Световые лучи и пылинки в них" },
-];
+import { SCENES } from "../lib/scenes";
 
 /** Фон полноэкранного режима. */
 const FS_BGS: { key: UiSettings["fsBg"]; label: string; hint: string }[] = [
@@ -100,7 +93,8 @@ export function LyricsTools({
   const anim = useApp((s) => s.ui.lyricsAnim);
   const setUi = useApp((s) => s.setUi);
   const mode = useApp((s) => s.ui.lyricsMode);
-  const visualizerOn = useApp((s) => s.ui.visualizer);
+  const ultra=useApp(s=>s.ui.profile==="ultra");
+  const visualizerOn = useApp((s) => s.ui.visualizer && s.ui.profile!=="ultra");
   const scene = useApp((s) => s.ui.vizScene);
   const intensity = useApp((s) => s.ui.vizIntensity);
   const translateOn = useApp((s) => s.ui.translateOn);
@@ -167,7 +161,7 @@ export function LyricsTools({
         ref={btnRef}
         type="button"
         className={`btn-icon ${open ? "is-on" : ""}`}
-        title="Настройки текста: сдвиг, анимация, другой текст"
+        aria-label="Настройки текста: сдвиг, анимация, другой текст"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -220,9 +214,9 @@ export function LyricsTools({
                     <button
                       type="button"
                       role="switch"
-                      aria-checked={visualizerOn}
+                      aria-checked={visualizerOn} disabled={ultra}
                       className={`lyr-switch ${visualizerOn ? "is-on" : ""}`}
-                      title="Включить или выключить визуальные эффекты"
+                      aria-label="Включить или выключить визуальные эффекты"
                       onClick={() => setUi({ visualizer: !visualizerOn })}
                     >
                       <span />
@@ -233,9 +227,9 @@ export function LyricsTools({
                       <button
                         key={sc.key}
                         type="button"
-                        title={sc.hint}
+                        aria-label={sc.hint}
                         className={`lyr-chip ${visualizerOn && scene === sc.key ? "is-on" : ""}`}
-                        onClick={() => setUi({ vizScene: sc.key, visualizer: true })}
+                        disabled={ultra} onClick={() => setUi({ vizScene: sc.key, visualizer: true })}
                       >
                         {sc.label}
                       </button>
@@ -265,7 +259,7 @@ export function LyricsTools({
                       <button
                         key={b.key}
                         type="button"
-                        title={b.hint}
+                        aria-label={b.hint}
                         className={`lyr-chip ${fsBg === b.key ? "is-on" : ""}`}
                         onClick={() => setUi({ fsBg: b.key })}
                       >
@@ -277,7 +271,7 @@ export function LyricsTools({
                   <div className="grid grid-cols-2 gap-1.5 mb-3.5">
                     <button
                       type="button"
-                      title="Анимированные пятна цвета фона (в «Чёрном» не показываются)"
+                      aria-label="Анимированные пятна цвета фона (в «Чёрном» не показываются)"
                       className={`lyr-chip ${fsBlobs && fsBg !== "black" ? "is-on" : ""}`}
                       onClick={() => setUi({ fsBlobs: !fsBlobs })}
                     >
@@ -285,7 +279,7 @@ export function LyricsTools({
                     </button>
                     <button
                       type="button"
-                      title="Зерно и виньетка поверх фона"
+                      aria-label="Зерно и виньетка поверх фона"
                       className={`lyr-chip ${fsGrain ? "is-on" : ""}`}
                       onClick={() => setUi({ fsGrain: !fsGrain })}
                     >
@@ -297,7 +291,7 @@ export function LyricsTools({
                   <div className="grid grid-cols-3 gap-1.5 mb-3.5">
                     <button
                       type="button"
-                      title="Показывать перевод строк (второй строкой мелким шрифтом)"
+                      aria-label="Показывать перевод строк (второй строкой мелким шрифтом)"
                       className={`lyr-chip flex items-center justify-center gap-1.5 ${translateOn ? "is-on" : ""}`}
                       onClick={() => setUi({ translateOn: !translateOn })}
                     >
@@ -306,7 +300,7 @@ export function LyricsTools({
                     </button>
                     <button
                       type="button"
-                      title="Режим «Фокус»: скрыть всё, кроме текста и мини-управления"
+                      aria-label="Режим «Фокус»: скрыть всё, кроме текста и мини-управления"
                       className={`lyr-chip ${fs.focusOn ? "is-on" : ""}`}
                       onClick={() => fs.setFocusOn(!fs.focusOn)}
                     >
@@ -314,7 +308,7 @@ export function LyricsTools({
                     </button>
                     <button
                       type="button"
-                      title={fs.mediaOn ? "Скрыть обложку и название" : "Показать обложку и название"}
+                      aria-label={fs.mediaOn ? "Скрыть обложку и название" : "Показать обложку и название"}
                       className={`lyr-chip flex items-center justify-center gap-1.5 ${fs.mediaOn ? "" : "is-on"}`}
                       onClick={() => fs.setMediaOn(!fs.mediaOn)}
                     >
@@ -361,16 +355,16 @@ export function LyricsTools({
                 <>
                   <div className="lyr-pop-title">Синхронизация</div>
                   <div className="flex items-center gap-1.5 mb-1">
-                    <button type="button" className={stepBtn} title="Текст спешит — подвинуть назад" onClick={() => shift(-0.5)}>
+                    <button type="button" className={stepBtn} aria-label="Текст спешит — подвинуть назад" onClick={() => shift(-0.5)}>
                       −0.5с
                     </button>
-                    <button type="button" className={stepBtn} title="Текст спешит — подвинуть назад" onClick={() => shift(-0.1)}>
+                    <button type="button" className={stepBtn} aria-label="Текст спешит — подвинуть назад" onClick={() => shift(-0.1)}>
                       −0.1с
                     </button>
-                    <button type="button" className={stepBtn} title="Текст отстаёт — подвинуть вперёд" onClick={() => shift(0.1)}>
+                    <button type="button" className={stepBtn} aria-label="Текст отстаёт — подвинуть вперёд" onClick={() => shift(0.1)}>
                       +0.1с
                     </button>
-                    <button type="button" className={stepBtn} title="Текст отстаёт — подвинуть вперёд" onClick={() => shift(0.5)}>
+                    <button type="button" className={stepBtn} aria-label="Текст отстаёт — подвинуть вперёд" onClick={() => shift(0.5)}>
                       +0.5с
                     </button>
                   </div>
@@ -404,7 +398,7 @@ export function LyricsTools({
                   <button
                     key={a.key}
                     type="button"
-                    title={a.hint}
+                    aria-label={a.hint}
                     className={`lyr-chip ${anim === a.key ? "is-on" : ""}`}
                     onClick={() => setUi({ lyricsAnim: a.key })}
                   >

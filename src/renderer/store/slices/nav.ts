@@ -1,11 +1,28 @@
 // Слайс навигации: страницы, история переходов, страницы артиста/трека, лента, чарты.
 import type { StateCreator } from "zustand";
 import { api } from "../../api";
+import { readableMessage } from "../../lib/message";
 import type { AppStore, NavEntry, NavSlice } from "../types";
 
-export const navSlice: StateCreator<AppStore, [], [], NavSlice> = (set, get) => ({
+export const navSlice: StateCreator<AppStore, [], [], NavSlice> = (set, get) => {
+  let playlistRequest=0;
+  function revisit(entry:NavEntry) {
+    // History entries keep the target, not the previous artist's results.
+    if (entry.page==="playlist" && entry.playlist) void get().openPlaylistPage(entry.playlist);
+    if (entry.page==="artist" && entry.artistId && get().artist?.id!==entry.artistId) {
+      set({artist:null,artistLoading:true,artistTracks:[],artistTracksLoading:true,artistPlaylists:[],artistPlaylistsLoading:false,following:null});
+      void get().openArtistPage(entry.artistId);
+    }
+    if (entry.page==="track" && entry.track) {
+      set({trackComments:[],commentsLoading:true});
+      void get().openTrackPage(entry.track);
+    }
+  }
+  return {
   page: "home",
   openPlaylist: null,
+  playlistLoading:false,
+  playlistError:null,
   backStack: [],
   fwdStack: [],
 
@@ -61,6 +78,7 @@ export const navSlice: StateCreator<AppStore, [], [], NavSlice> = (set, get) => 
       trackPage: prev.track,
       fullscreen: false,
     });
+    revisit(prev);
   },
 
   goForward: () => {
@@ -77,6 +95,7 @@ export const navSlice: StateCreator<AppStore, [], [], NavSlice> = (set, get) => 
       trackPage: next.track,
       fullscreen: false,
     });
+    revisit(next);
   },
 
   openPlaylistPage: async (playlist) => {
@@ -93,9 +112,18 @@ export const navSlice: StateCreator<AppStore, [], [], NavSlice> = (set, get) => 
       });
     }
     // в поиске/библиотеке треки бывают обрезаны — дотягиваем полный плейлист
-    const full = await api().getPlaylist(playlist.id).catch(() => null);
-    if (full && get().openPlaylist?.id === playlist.id) {
-      set({ openPlaylist: full });
+    const request=++playlistRequest;
+    const snapshot=get().openPlaylist;
+    set({playlistLoading:true,playlistError:null});
+    try{
+      const full=await api().getPlaylist(playlist.id);
+      if (request!==playlistRequest || get().openPlaylist!==snapshot) return;
+      if (!full) throw new Error("Плейлист недоступен");
+      set({openPlaylist:full});
+    } catch(err) {
+      if(request===playlistRequest && get().openPlaylist===snapshot) set({playlistError:readableMessage((err as Error).message)});
+    } finally {
+      if(request===playlistRequest) set({playlistLoading:false});
     }
   },
 
@@ -129,6 +157,7 @@ export const navSlice: StateCreator<AppStore, [], [], NavSlice> = (set, get) => 
         get().toast(`Профиль артиста недоступен: ${(err as Error).message}`, "error");
       }
     }
+    if(get().artistId!==userId)return;
     void get().loadArtistTracks();
     if (get().profile) {
       void api()
@@ -136,7 +165,7 @@ export const navSlice: StateCreator<AppStore, [], [], NavSlice> = (set, get) => 
         .then((on) => {
           if (get().artistId === userId) set({ following: on });
         })
-        .catch(() => set({ following: null }));
+        .catch(() => {if(get().artistId===userId)set({ following: null });});
     }
   },
 
@@ -174,6 +203,7 @@ export const navSlice: StateCreator<AppStore, [], [], NavSlice> = (set, get) => 
       await api().setFollow(id, next);
       get().toast(next ? "Вы подписались" : "Подписка убрана", "success");
     } catch (err) {
+      if(get().artistId!==id)return;
       set({ following: cur });
       get().toast((err as Error).message, "error");
     }
@@ -230,8 +260,9 @@ export const navSlice: StateCreator<AppStore, [], [], NavSlice> = (set, get) => 
     set({ chartsGenre: g, chartsLoading: true });
     try {
       const items = await api().getCharts(g);
-      set({ charts: items, chartsLoading: false });
+      if (get().chartsGenre === g) set({ charts: items, chartsLoading: false });
     } catch (err) {
+      if (get().chartsGenre !== g) return;
       set({ chartsLoading: false });
       get().toast((err as Error).message, "error");
     }
@@ -248,4 +279,5 @@ export const navSlice: StateCreator<AppStore, [], [], NavSlice> = (set, get) => 
       if (get().relatedFor === track.id) set({ relatedLoading: false });
     }
   },
-});
+  };
+};

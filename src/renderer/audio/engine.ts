@@ -32,6 +32,8 @@ export interface AudioAnalysis {
 const MAX_FAIL_STREAK = 5;
 /** сколько предзагруженных потоков держать в памяти */
 const MAX_PREFETCH = 2;
+// Stream URLs are short lived. Only reuse a recent resolution of the next item.
+const PREFETCH_TTL_MS = 180_000;
 /** типичная задержка питч-ворклета: окно перекрестного затухания читается с задержкой grain/2 сэмплов */
 const PITCH_DELAY_SAMPLES = 2048;
 
@@ -121,12 +123,18 @@ class Engine {
   private handlers: EngineHandlers | null = null;
   private failStreak = 0;
   private currentId = 0;
+  private pendingSeek: number | null = null;
+  private wantsPlayback = false;
+  private visualizerEnabled = false;
   /** текущий поток (url/протокол/трек) — нужен авто-таймкодам для анализа звука */
   private currentInfo: StreamInfo | null = null;
   /** предзагруженные StreamInfo по id трека */
-  private prefetched = new Map<number, StreamInfo>();
-  /** запущенные предзагрузки (чтобы не дублировать запросы) */
-  private prefetching = new Set<number>();
+  private prefetched = new Map<number, {info: StreamInfo; at:number}>();
+  private prefetching = new Map<number, Promise<StreamInfo>>();
+  private deviceId="";
+  private reverbInPath=false;
+  private analyserInPath=false;
+  private suspendTimer:ReturnType<typeof setTimeout>|null=null;
 
   // ---- Web Audio (эффекты и визуализатор) ----
   private ctx: AudioContext | null = null;
@@ -163,32 +171,46 @@ class Engine {
     } catch {
       // если браузер не даст — эффекты просто не включатся
     }
-    this.audio.addEventListener("timeupdate", () => this.handlers?.onState({ position: this.audio.currentTime }));
+    this.audio.addEventListener("loadedmetadata", () => {
+      if (this.pendingSeek != null && this.currentInfo) this.seek(this.pendingSeek);
+      this.applyRate();
+    });
+    this.audio.addEventListener("timeupdate", () => {
+      if (this.currentInfo && this.pendingSeek == null) this.handlers?.onState({ position: this.audio.currentTime });
+    });
     this.audio.addEventListener("durationchange", () => {
-      this.handlers?.onState({ duration: Number.isFinite(this.audio.duration) ? this.audio.duration : 0 });
+      if (this.currentInfo && Number.isFinite(this.audio.duration)) this.handlers?.onState({ duration: this.audio.duration });
       this.syncPositionState();
     });
     this.audio.addEventListener("playing", () => {
+      if(!this.currentInfo || !this.wantsPlayback || this.audio.paused)return;
       this.failStreak = 0;
       this.handlers?.onState({ playing: true, buffering: false });
       this.syncPlaybackState();
     });
     this.audio.addEventListener("pause", () => {
+      if(!this.audio.paused)return;
+      this.restGraph();
       this.handlers?.onState({ playing: false });
       this.syncPlaybackState();
     });
-    this.audio.addEventListener("waiting", () => this.handlers?.onState({ buffering: true }));
-    this.audio.addEventListener("canplay", () => this.handlers?.onState({ buffering: false }));
-    this.audio.addEventListener("ended", () => this.handlers?.onEnded());
+    this.audio.addEventListener("waiting", () => {
+      if(this.wantsPlayback && this.currentInfo)this.handlers?.onState({buffering:true});
+    });
+    this.audio.addEventListener("canplay", () => {
+      if(this.currentInfo)this.handlers?.onState({buffering:false});
+    });
+    this.audio.addEventListener("ended", () => {
+      if (!this.audio.ended || !this.currentId || !this.currentInfo || !this.wantsPlayback) return;
+      this.wantsPlayback = false;
+      this.handlers?.onState({ playing: false, buffering: false });
+      this.handlers?.onEnded();
+    });
     this.audio.addEventListener("error", () => {
-      if (!this.currentId) return;
-      // счётчик подряд идущих ошибок: canAutoNext() в handleEnd останавливает
-      // бесконечный перескок по сломанной очереди (раньше инкремента не было —
-      // защита «слишком много ошибок» никогда не срабатывала)
-      this.failStreak++;
+      if (!this.currentInfo || !this.audio.error) return;
       const err = this.audio.error;
       const message = err ? `Ошибка воспроизведения (код ${err.code})` : "Ошибка воспроизведения";
-      this.handlers?.onError(message);
+      this.fail(message, this.playToken);
     });
     this.registerMediaSession();
   }
@@ -235,17 +257,35 @@ class Engine {
     return this.failStreak < MAX_FAIL_STREAK;
   }
 
-  async play(track: ScTrack): Promise<void> {
+  private fail(message: string, token: number) {
+    if (token !== this.playToken || !this.currentId) return;
+    if(!this.wantsPlayback){this.stop();return;}
+    this.failStreak++;
+    this.stop();
+    this.handlers?.onError(message);
+  }
+
+  async play(track: ScTrack, startAt = 0): Promise<void> {
     const token = ++this.playToken;
     this.currentId = track.id;
-    this.handlers?.onState({ buffering: true, position: 0, duration: track.duration / 1000 });
+    this.wantsPlayback = true;
+    this.currentInfo = null;
+    this.pendingSeek = startAt > 0 && startAt < track.duration / 1000 ? startAt : null;
+    this.handlers?.onState({ playing: false, buffering: true, position: this.pendingSeek ?? 0, duration: track.duration / 1000 });
+    if (this.visualizerEnabled || this.needsFxGraph()) void this.ensureGraph().catch(() => undefined);
     this.destroyHls();
     this.audio.pause();
+    if(this.audio.hasAttribute("src")){
+      this.audio.removeAttribute("src");
+      this.audio.load();
+    }
     try {
       // берём предзагруженный поток, если он уже готов — переключение без зависаний
       const cached = this.prefetched.get(track.id);
-      const info = cached ?? (await api().getStream(track.id));
       this.prefetched.delete(track.id);
+      const info = cached && Date.now()-cached.at < PREFETCH_TTL_MS
+        ? cached.info
+        : await (this.prefetching.get(track.id) ?? api().getStream(track.id));
       if (token !== this.playToken) return;
       // getStream всегда возвращает полный трек — если в очереди была заглушка
       // из плейлиста (без названия/обложки), восполняем метаданные прямо сейчас
@@ -258,7 +298,7 @@ class Engine {
       this.applyRate();
     } catch (err) {
       if (token === this.playToken) {
-        this.handlers?.onError((err as Error).message || "Не удалось получить поток");
+        this.fail((err as Error).message || "Не удалось получить поток", token);
       }
     }
   }
@@ -284,18 +324,19 @@ class Engine {
         maxBufferLength: 12,
         maxMaxBufferLength: 24,
         backBufferLength: 8,
-        maxBufferSize: 20,
+        maxBufferSize: 4 * 1024 * 1024,
+        startPosition: this.pendingSeek ?? -1,
       });
       this.hls = hls;
       hls.attachMedia(this.audio);
       hls.loadSource(info.url);
-      hls.on(HlsCtor.Events.MANIFEST_PARSED, () => this.playElement());
+      hls.on(HlsCtor.Events.MANIFEST_PARSED, () => { if (token === this.playToken) this.playElement(); });
       hls.on(HlsCtor.Events.ERROR, (_evt, data) => {
         if (data.fatal && token === this.playToken) {
-          this.handlers?.onError("HLS-поток недоступен");
+          this.fail("HLS-поток недоступен", token);
         }
       });
-    });
+    }).catch(() => this.fail("Не удалось открыть HLS-поток", token));
   }
 
   private async ensureHls(): Promise<typeof Hls | null> {
@@ -310,40 +351,70 @@ class Engine {
   }
 
   private playElement(): void {
+    if (!this.wantsPlayback || !this.currentInfo || (!this.audio.hasAttribute("src") && !this.audio.srcObject)) return;
+    if (this.suspendTimer) clearTimeout(this.suspendTimer);
+    this.suspendTimer=null;
+    const token = this.playToken;
     if (this.ctx && this.ctx.state === "suspended") void this.ctx.resume().catch(() => undefined);
-    void this.audio.play().catch(() => undefined);
+    void this.audio.play().catch((e: Error) => {
+      if (token !== this.playToken || !this.wantsPlayback || e.name === "AbortError") return;
+      if (e.name === "NotAllowedError") {
+        this.wantsPlayback = false;
+        this.handlers?.onState({ playing: false, buffering: false });
+      } else this.fail("Не удалось начать воспроизведение", token);
+    });
   }
 
   /** Тихая предзагрузка StreamInfo следующего трека (по API — не качаем сам mp3). */
   prefetch(track: ScTrack): void {
-    if (this.currentId === track.id || this.prefetched.has(track.id) || this.prefetching.has(track.id)) return;
-    this.prefetching.add(track.id);
-    void api()
-      .getStream(track.id)
-      .then((info) => {
-        this.prefetched.set(track.id, info);
-        // не держим больше MAX_PREFETCH записей
-        while (this.prefetched.size > MAX_PREFETCH) {
-          const oldest = this.prefetched.keys().next().value;
-          if (oldest === undefined) break;
-          this.prefetched.delete(oldest);
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => this.prefetching.delete(track.id));
+    const cached=this.prefetched.get(track.id);
+    if(this.currentId===track.id || this.prefetching.has(track.id) || (cached && Date.now()-cached.at<PREFETCH_TTL_MS))return;
+    this.prefetched.delete(track.id);
+    if(this.prefetching.size >= MAX_PREFETCH)return;
+    const request=api().getStream(track.id);
+    this.prefetching.set(track.id,request);
+    void request.then(info=>{
+      if(this.prefetching.get(track.id)!==request || this.currentId===track.id)return;
+      this.prefetched.set(track.id,{info,at:Date.now()});
+      while(this.prefetched.size>MAX_PREFETCH){
+        const oldest=this.prefetched.keys().next().value;
+        if(oldest===undefined)break;
+        this.prefetched.delete(oldest);
+      }
+    }).catch(()=>undefined).finally(()=>{
+      if(this.prefetching.get(track.id)===request)this.prefetching.delete(track.id);
+    });
+  }
+
+  clearPrefetch():void {
+    this.prefetched.clear();
+    this.prefetching.clear();
   }
 
   resume(): void {
+    this.wantsPlayback = true;
+    if(!this.currentInfo || (!this.audio.hasAttribute("src") && !this.audio.srcObject)) this.handlers?.onState({buffering:true});
     this.playElement();
   }
 
   pause(): void {
+    this.wantsPlayback = false;
     this.audio.pause();
+    this.restGraph();
+    this.handlers?.onState({ playing: false, buffering: false });
   }
 
   seek(t: number): void {
+    if (!Number.isFinite(t)) return;
+    if (!this.currentInfo || this.audio.readyState < 1) {
+      this.pendingSeek = Math.max(0, t);
+      this.handlers?.onState({ position: this.pendingSeek });
+      return;
+    }
     try {
-      this.audio.currentTime = Math.max(0, t);
+      this.pendingSeek = null;
+      this.audio.currentTime = Math.max(0, Math.min(t, this.audio.duration || Infinity));
+      this.handlers?.onState({ position: this.audio.currentTime });
       this.syncPositionState();
     } catch {
       // медиа ещё не готово
@@ -379,17 +450,32 @@ class Engine {
     return Boolean(this.fx.on && (this.fx.speed !== 1 || this.fx.pitch !== 0 || this.fx.reverb > 0));
   }
 
+  private restGraph():void {
+    if(!this.ctx || this.suspendTimer)return;
+    // Let a reverb tail finish before putting the audio thread to sleep.
+    this.suspendTimer=setTimeout(()=>{
+      this.suspendTimer=null;
+      if(this.audio.paused && this.ctx?.state==="running") void this.ctx.suspend().catch(()=>undefined);
+    },3000);
+  }
+
+  private needsFxGraph():boolean {
+    return this.fx.on && (this.fx.pitch!==0 || this.fx.reverb>0);
+  }
+
   /** Применяет эффекты: vinyl-скорость, питч (полутоны), реверб (%). */
   applyFx(fx: FxSettings): void {
     this.fx = fx;
-    if (this.fxActive()) void this.ensureGraph().catch(() => undefined);
+    if (this.currentId && this.needsFxGraph()) void this.ensureGraph().catch(() => undefined);
     this.applyRate();
     this.applyGraphParams();
   }
 
   /** Включить/выключить визуализатор (граф создаётся лениво). */
   setVisualizer(on: boolean): void {
-    if (on) void this.ensureGraph().catch(() => undefined);
+    this.visualizerEnabled = on;
+    if (on && this.currentId) void this.ensureGraph().catch(() => undefined);
+    this.connectAnalysis();
   }
 
   private applyRate(): void {
@@ -404,39 +490,42 @@ class Engine {
     }
   }
 
+  private connectAnalysis(): void {
+    if(!this.mixNode || !this.analyser || this.analyserInPath===this.visualizerEnabled)return;
+    // The analyser is a side branch. Toggling it never interrupts the main audio path.
+    if(this.visualizerEnabled) this.mixNode.connect(this.analyser);
+    else this.mixNode.disconnect(this.analyser);
+    this.analyserInPath=this.visualizerEnabled;
+  }
+
   private applyGraphParams(): void {
     const ctx = this.ctx;
     if (!ctx || !this.srcNode) return;
     const active = this.fxActive();
-    const pitchOn = active && this.fx.pitch !== 0 && this.pitchReady && this.pitchNode;
-    this.pitchInPath = Boolean(pitchOn);
-    try {
-      if (pitchOn && this.pitchNode) {
-        this.srcNode.disconnect();
-        this.srcNode.connect(this.pitchNode);
-        this.pitchNode.connect(this.dryGain!);
-        this.pitchNode.connect(this.convolver!);
-        this.pitchNode.port.postMessage({ ratio: Math.pow(2, this.fx.pitch / 12) });
-      } else {
-        this.srcNode.disconnect();
-        this.srcNode.connect(this.dryGain!);
-        this.srcNode.connect(this.convolver!);
-        if (this.pitchNode) this.pitchNode.port.postMessage({ ratio: 1 });
-      }
-    } catch (err) {
-      console.warn(`[fx] переключение питча не удалось: ${(err as Error).message}`);
-    }
+    const pitchOn=Boolean(active && this.fx.pitch!==0 && this.pitchReady && this.pitchNode);
     const amount = active ? Math.min(100, Math.max(0, this.fx.reverb)) / 100 : 0;
-    if (this.dryGain && this.wetGain) {
-      this.dryGain.gain.value = 1 - amount * 0.45;
-      this.wetGain.gain.value = amount * 0.9;
+    const reverbOn=amount>0;
+    if(reverbOn && this.convolver && !this.convolver.buffer)this.convolver.buffer=makeImpulse(ctx,2.4,2.6);
+    if(this.pitchInPath!==pitchOn || this.reverbInPath!==reverbOn){
+      // Sliders only change parameters. Rewire nodes just when an effect enters/leaves the chain.
+      this.srcNode.disconnect();
+      this.pitchNode?.disconnect();
+      const output=pitchOn && this.pitchNode ? this.srcNode.connect(this.pitchNode) : this.srcNode;
+      output.connect(this.dryGain!);
+      if(reverbOn) output.connect(this.convolver!);
+      this.pitchInPath=pitchOn;
+      this.reverbInPath=reverbOn;
     }
+    if(pitchOn)this.pitchNode?.port.postMessage({ratio:Math.pow(2,this.fx.pitch/12)});
+    this.dryGain?.gain.setTargetAtTime(1-amount*.45, ctx.currentTime, .015);
+    this.wetGain?.gain.setTargetAtTime(amount*.9,ctx.currentTime,.015);
   }
 
   /** Ленивое создание Web Audio графа (после первого включения эффектов/визуализатора). */
   private async ensureGraph(): Promise<AudioContext> {
     if (this.ctx) {
-      await this.ensurePitchReady();
+      if (this.fx.on && this.fx.pitch) await this.ensurePitchReady();
+      this.applyGraphParams();
       return this.ctx;
     }
     const ctx = new AudioContext({ latencyHint: "interactive" });
@@ -449,17 +538,18 @@ class Engine {
     this.analyser.fftSize = 1024;
     this.analyser.smoothingTimeConstant = 0.82;
     this.convolver = ctx.createConvolver();
-    this.convolver.buffer = makeImpulse(ctx, 2.4, 2.6);
+    // Allocate impulse only if the reverb is audible.
     this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
     this.srcNode.connect(this.dryGain);
-    this.srcNode.connect(this.convolver);
+    this.wetGain.gain.value=0;
     this.convolver.connect(this.wetGain);
     this.dryGain.connect(this.mixNode);
     this.wetGain.connect(this.mixNode);
-    this.mixNode.connect(this.analyser);
-    this.analyser.connect(ctx.destination);
+    this.mixNode.connect(ctx.destination);
+    this.connectAnalysis();
+    if(this.deviceId)void this.setOutputDevice(this.deviceId);
     this.graphActive = true;
-    await this.ensurePitchReady();
+    if (this.fx.on && this.fx.pitch) await this.ensurePitchReady();
     this.applyGraphParams();
     if (this.audio.paused === false && ctx.state === "suspended") void ctx.resume().catch(() => undefined);
     return ctx;
@@ -474,8 +564,8 @@ class Engine {
     this.pitchLoading = (async () => {
       try {
         const url = URL.createObjectURL(new Blob([PITCH_WORKLET], { type: "application/javascript" }));
-        await this.ctx!.audioWorklet.addModule(url);
-        URL.revokeObjectURL(url);
+        try { await this.ctx!.audioWorklet.addModule(url); }
+        finally { URL.revokeObjectURL(url); }
         this.pitchNode = new AudioWorkletNode(this.ctx!, "oc-pitch", {
           numberOfInputs: 1,
           numberOfOutputs: 1,
@@ -495,12 +585,12 @@ class Engine {
   // ---------- визуализатор ----------
 
   get visualizerAvailable(): boolean {
-    return Boolean(this.analyser);
+    return this.analyserInPath;
   }
 
   /** Срез спектра для визуализатора: уровень и полосы. */
   getAnalysis(): AudioAnalysis {
-    if (!this.analyser || !this.freqData) return { level: 0, bass: 0, mid: 0, treble: 0 };
+    if (!this.analyserInPath || !this.analyser || !this.freqData) return { level: 0, bass: 0, mid: 0, treble: 0 };
     try {
       this.analyser.getByteFrequencyData(this.freqData as Uint8Array<ArrayBuffer>);
     } catch {
@@ -521,7 +611,7 @@ class Engine {
   /** Спектр, ужатый до count столбцов (0–1, лог-шкала — басы занимают больше места). */
   getSpectrum(count: number): number[] {
     const out = new Array<number>(count).fill(0);
-    if (!this.analyser || !this.freqData) return out;
+    if (!this.analyserInPath || !this.analyser || !this.freqData) return out;
     const n = this.freqData.length;
     const usable = Math.floor(n * 0.72); // выше — почти тишина
     for (let i = 0; i < count; i++) {
@@ -539,7 +629,9 @@ class Engine {
   /** Выбор аудиоустройства (колонки/наушники/Bluetooth) через setSinkId. */
   async setOutputDevice(deviceId: string): Promise<void> {
     try {
-      const target = this.audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+      this.deviceId=deviceId||"";
+      const graph=this.ctx as (AudioContext & {setSinkId?:(id:string)=>Promise<void>})|null;
+      const target = graph && typeof graph.setSinkId==="function" ? graph : this.audio;
       if (typeof target.setSinkId === "function") await target.setSinkId(deviceId || "");
     } catch (err) {
       console.warn(`[engine] устройство вывода не применилось: ${(err as Error).message}`);
@@ -548,12 +640,15 @@ class Engine {
 
   stop(): void {
     this.playToken++;
+    this.wantsPlayback = false;
+    this.pendingSeek = null;
     this.destroyHls();
     this.audio.pause();
     this.audio.removeAttribute("src");
     this.audio.load();
     this.currentId = 0;
     this.currentInfo = null;
+    this.restGraph();
     this.handlers?.onState({ playing: false, buffering: false, position: 0, duration: 0 });
   }
 
@@ -570,8 +665,8 @@ class Engine {
     if (!("mediaSession" in navigator)) return;
     const ms = navigator.mediaSession;
     try {
-      ms.setActionHandler("play", () => this.handlers?.onCommand("toggle"));
-      ms.setActionHandler("pause", () => this.handlers?.onCommand("toggle"));
+      ms.setActionHandler("play", () => { if (this.audio.paused) this.handlers?.onCommand("toggle"); });
+      ms.setActionHandler("pause", () => this.pause());
       ms.setActionHandler("previoustrack", () => this.handlers?.onCommand("prev"));
       ms.setActionHandler("nexttrack", () => this.handlers?.onCommand("next"));
       ms.setActionHandler("seekto", (details) => {
@@ -585,7 +680,7 @@ class Engine {
         const d = details.seekOffset || 10;
         this.handlers?.onCommand("seek", this.audio.currentTime + d);
       });
-      ms.setActionHandler("stop", () => this.handlers?.onCommand("toggle"));
+      ms.setActionHandler("stop", () => { this.pause(); this.seek(0); });
     } catch {
       // не все обработчики поддерживаются
     }
@@ -594,12 +689,17 @@ class Engine {
   private setMediaSession(track: ScTrack): void {
     if (!("mediaSession" in navigator)) return;
     const artwork = track.artwork_url?.replace("-large.", "-t500x500.") ?? undefined;
+    try{
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title,
       artist: track.user?.username ?? "",
       album: "OneCloud music",
       artwork: artwork ? [{ src: artwork, sizes: "500x500", type: "image/jpeg" }] : [],
     });
+    }catch{
+      // A bad cover URL must not interrupt listening.
+      navigator.mediaSession.metadata=null;
+    }
   }
 
   private syncPlaybackState(): void {

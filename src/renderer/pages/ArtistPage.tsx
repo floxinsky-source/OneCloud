@@ -81,7 +81,7 @@ export function ArtistPage() {
         <div className="relative px-8 pt-6 pb-2 flex items-start gap-6">
           <button
             className="mt-1 p-2 rounded-xl text-white/50 hover:text-white hover:bg-white/[0.09] transition shrink-0"
-            title="Назад"
+            aria-label="Назад"
             onClick={goBack}
           >
             <ChevronLeftIcon size={20} />
@@ -147,7 +147,7 @@ export function ArtistPage() {
               {artist.permalink_url && (
                 <button
                   className="p-2.5 rounded-xl text-white/45 hover:text-white hover:bg-white/[0.09] transition"
-                  title="Открыть на SoundCloud"
+                  aria-label="Открыть на SoundCloud"
                   onClick={() => artist.permalink_url && api().openExternal(artist.permalink_url)}
                 >
                   <ExternalIcon size={15} />

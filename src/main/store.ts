@@ -8,6 +8,8 @@ import path from "node:path";
 // с «The "path" argument must be of type string».
 const FILES = {
   settings: "settings.json",
+  position: "position.json",
+  collection: "collection.json",
   auth: "auth.json",
   /** client_id, рабочие маршруты api-v2 и id текущего пользователя */
   misc: "misc.json",

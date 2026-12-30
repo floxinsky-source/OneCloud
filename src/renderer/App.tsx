@@ -1,21 +1,21 @@
 import { startIslandBridge } from "./islandBridge";
 // Корневой компонент: шапка, навигация, фон, страницы с spring-анимацией
-// (fade + slide + blur, направление зависит от порядка пунктов), полноэкранный
+// (fade + slide, направление зависит от порядка пунктов), полноэкранный
 // текст, панель очереди, модалки и тосты.
 // Горячие клавиши: пробел — плей/пауза, ←/→ — ±5с, Ctrl+←/→ — пред/след,
 // L — лайк, F — полноэкранный текст, Esc — выход.
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { X } from "lucide-react";
+import { installDialogFocus } from "./lib/dialogFocus";
 import { AccountsModal } from "./components/AccountsModal";
+import { Atmosphere } from "./components/Atmosphere";
 import { Background } from "./components/Background";
-import { CustomLyricsModal } from "./components/CustomLyricsModal";
-import { LrcEditorModal } from "./components/LrcEditorModal";
-import { LyricsPickerModal } from "./components/LyricsPickerModal";
+import { PlayerBar } from "./components/PlayerBar";
 import { NavBar } from "./components/NavBar";
 import { OnboardingModal } from "./components/OnboardingModal";
 import { QueuePanel } from "./components/QueuePanel";
-import { TapSyncModal } from "./components/TapSyncModal";
 import { PlaylistPickerModal } from "./components/PlaylistPickerModal";
 import { TrackContextMenu } from "./components/TrackContextMenu";
 import { TrackMetaModal } from "./components/TrackMetaModal";
@@ -27,18 +27,18 @@ import { PAGE_ORDER, useApp, type Page } from "./store";
 import { rgbTripleOf } from "./lib/palette";
 import { getThemePreset, themeVars } from "../shared/themePresets";
 
-const PAGE_SPRING = { type: "spring" as const, stiffness: 250, damping: 28, mass: 0.9 };
+const PAGE_SPRING = { duration: .23, ease: [.22, .8, .24, 1] as const };
 
 /*
  * Код-сплиттинг: каждая страница — отдельный чанк, который парсится при первом
  * заходе, а не всё сразу при старте. Меньше JS распарсено в памяти = меньше
- * ОЗУ и быстрее запуск. HomePage — статически (первый экран), остальные
- * тихо докачиваются в фоне в простое (preload ниже) — навигация не «ждёт».
+ * ОЗУ и быстрее запуск. Главная загружается сразу.
  */
 const FeedPage = lazy(() => import("./pages/DiscoverPages").then((m) => ({ default: m.FeedPage })));
 const ChartsPage = lazy(() => import("./pages/DiscoverPages").then((m) => ({ default: m.ChartsPage })));
 const LikesPage = lazy(() => import("./pages/LibraryPages").then((m) => ({ default: m.LikesPage })));
 const PlaylistsPage = lazy(() => import("./pages/LibraryPages").then((m) => ({ default: m.PlaylistsPage })));
+const MomentsPage = lazy(() => import("./pages/MomentsPage").then(m => ({default: m.MomentsPage})));
 const HistoryPage = lazy(() => import("./pages/LibraryPages").then((m) => ({ default: m.HistoryPage })));
 const LocalPlaylistsPage = lazy(() => import("./pages/LocalPlaylistsPage").then((m) => ({ default: m.LocalPlaylistsPage })));
 const ArtistPage = lazy(() => import("./pages/ArtistPage").then((m) => ({ default: m.ArtistPage })));
@@ -49,12 +49,24 @@ const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ de
 const TrackPage = lazy(() => import("./pages/TrackPage").then((m) => ({ default: m.TrackPage })));
 const FullscreenLyrics = lazy(() => import("./components/FullscreenLyrics").then((m) => ({ default: m.FullscreenLyrics })));
 
+const LyricsDialogs=lazy(()=>import("./components/LyricsDialogs"));
+
+// Load editing tools on first use, then retain the dialogs for smooth exit transitions.
+function DeferredLyricsDialogs(){
+  const requested=useApp(s=>Boolean(s.customModal || s.lyricsPickerOpen || s.tapSyncOpen || s.lrcEditorOpen));
+  const [mounted,setMounted]=useState(false);
+  useEffect(()=>{if(requested)setMounted(true)},[requested]);
+  return mounted || requested ? <Suspense fallback={null}><LyricsDialogs/></Suspense> : null;
+}
+
 export function App() {
   useEffect(() => startIslandBridge(), []);
+  useEffect(installDialogFocus,[]);
   const page = useApp((s) => s.page);
   const fullscreen = useApp((s) => s.fullscreen);
+  useEffect(()=>{api().setWindowFullscreen(fullscreen)},[fullscreen]);
   const lyricScale = useApp((s) => s.ui.lyricScale);
-  const palette = useApp((s) => s.palette);
+  const coverAccent = useApp(s=>s.ui.colorMode==="everywhere" && s.current ? s.palette.accent : null);
   const [dropping, setDropping] = useState(false);
 
   // инициализация стора: настройки, сессия, заставка (splashStatus/splashDone внутри init)
@@ -62,24 +74,12 @@ export function App() {
     void useApp.getState().init();
   }, []);
 
-  // через 2.5с после старта тихо докачиваем чанки страниц в фоне (по одному,
-  // без пика CPU): навигация потом мгновенная, а старт всё равно лёгкий
-  useEffect(() => {
-    const chunks = [
-      import("./pages/NowPlayingPage"),
-      import("./pages/SearchPage"),
-      import("./pages/DiscoverPages"),
-      import("./pages/LibraryPages"),
-      import("./pages/LocalPlaylistsPage"),
-      import("./pages/SettingsPage"),
-      import("./pages/PlaylistPage"),
-      import("./pages/ArtistPage"),
-      import("./pages/TrackPage"),
-      import("./components/FullscreenLyrics"),
-    ];
-    const timers = chunks.map((p, i) => window.setTimeout(() => void p.catch(() => undefined), i * 220));
-    return () => timers.forEach((t) => window.clearTimeout(t));
-  }, []);
+  const reduced = useApp(s=>s.ui.reduceMotion || s.ui.profile === "ultra");
+  const glass = useApp(s=>s.ui.glass && s.ui.profile === "classic");
+  useEffect(()=>{
+    document.documentElement.dataset.motion = reduced ? "reduced" : "normal";
+    document.documentElement.dataset.glass = glass ? "true" : "false";
+  }, [glass, reduced]);
 
   // автообновление: когда обновление скачалось — тихий тост с подсказкой
   useEffect(() => {
@@ -114,10 +114,10 @@ export function App() {
     const root = document.documentElement.style;
     // «auto» = кроваво-красный; пресет темы может переопределить акцент (mono/carbon)
     const themeAcc = getThemePreset(themePreset).accent;
-    const main = accentPreset && accentPreset !== "auto" ? accentPreset : themeAcc ?? "#c4000f";
+    const main = accentPreset && accentPreset !== "auto" ? accentPreset : coverAccent ?? themeAcc ?? "#c4000f";
     root.setProperty("--oc-accent", main);
     root.setProperty("--oc-accent-rgb", rgbTripleOf(main));
-  }, [palette, accentPreset, themePreset]);
+  }, [coverAccent, accentPreset, themePreset, appProfile]);
 
   // перетаскивание ссылок SoundCloud в окно: трек — играет, плейлист — открывается
   const dragDepth = useRef(0);
@@ -176,14 +176,26 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       // автоповтор ОС отключаем: удержание Space/стрелок не должно «строчить»
       // плей/паузу и перемотку (раньше каждый повтор вызывал действие заново)
-      if (e.repeat) return;
+      if (e.repeat || e.defaultPrevented) return;
       const st = useApp.getState();
       const target = e.target as HTMLElement | null;
       const typing = Boolean(
-        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable),
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable),
       );
 
+      if(typing && e.key!=="Escape")return;
+      const localDialog=document.querySelector<HTMLElement>("[data-local-dialog]");
+      if(localDialog && !st.accountsOpen && !st.pickerFor){
+        if(e.key==="Escape"){e.preventDefault();localDialog.click()}
+        return;
+      }
+      if (e.key !== "Escape" && (st.onboardingOpen || st.accountsOpen || st.whatsNewOpen || st.pickerFor || st.helpOpen || st.customModal || st.lyricsPickerOpen || st.lrcEditorOpen || st.tapSyncOpen || st.metaFor || st.menu)) return;
+      if (e.code === "KeyB" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        st.toggleMoment();
+        return;
+      }
       if (e.code === "Space" && !typing) {
+        if (target?.matches("button:focus-visible, [role=button]:focus-visible")) return;
         e.preventDefault();
         // если фокус на кнопке — снимаем, чтобы пробел не «нажал» её повторно
         if (target && target.tagName === "BUTTON") target.blur();
@@ -219,9 +231,9 @@ export function App() {
         !e.ctrlKey &&
         !e.metaKey &&
         !e.altKey &&
-        (e.key === "l" || e.key === "L" || e.key === "л" || e.key === "Л")
+        (e.code==="KeyL" || e.key.toLowerCase()==="l" || e.key.toLowerCase()==="д")
       ) {
-        if (st.current && st.profile) void st.toggleLike(st.current);
+        if (st.current) void st.toggleLike(st.current);
         return;
       }
 
@@ -276,21 +288,19 @@ export function App() {
 
       if (e.key === "Escape") {
         if (st.menu) st.closeMenu();
-        else if (st.fullscreen) st.setFullscreen(false);
+        else if (st.accountsOpen) st.closeAccounts();
         else if (st.lrcEditorOpen) st.closeLrcEditor();
-        else if (st.onboardingOpen) {
-          // онбординг закрывается только своей кнопкой/пропуском, Esc — как «Пропустить»
-          void st.closeOnboarding();
-          st.setUi({ onboardingDone: true });
-        } else if (st.whatsNewOpen) st.closeWhatsNew();
+        else if (st.onboardingOpen) st.closeOnboarding();
+        else if (st.whatsNewOpen) st.closeWhatsNew();
         else if (st.metaFor != null) st.closeMetaModal();
-        else if (st.queueOpen) st.toggleQueue();
         else if (st.customModal != null) st.closeCustomModal();
         else if (st.lyricsPickerOpen) st.closeLyricsPicker();
         else if (st.helpOpen) st.toggleHelp();
         else if (st.tapSyncOpen) st.closeTapSync();
-        else if (st.pickerFor != null) st.closePicker();
+        else if (st.pickerFor != null) { document.querySelector<HTMLButtonElement>(".oc-picker .oc-close")?.click(); }
+        else if (st.queueOpen) st.toggleQueue();
         // на экране «Сейчас играет» Esc возвращает туда, откуда пришли
+        else if (st.fullscreen) st.setFullscreen(false);
         else if (st.page === "now") st.goBack();
       }
     };
@@ -299,21 +309,20 @@ export function App() {
   }, []);
 
   return (
-    <div
-      className="h-full flex flex-col"
-      style={{ background: "var(--oc-bg, #050505)" }}
-    >
+    <MotionConfig reducedMotion={reduced ? "always" : "user"}>
+    <div className="oc-shell">
       <Background />
+      <Atmosphere/>
       <TitleBar />
       <NavBar />
-
-      <main className="flex-1 min-h-0 relative">
+      <main className="oc-content">
         <PageTransition pageKey={page} order={PAGE_ORDER[page]}>
           {page === "home" && <HomePage />}
           {page === "feed" && <FeedPage />}
           {page === "charts" && <ChartsPage />}
           {page === "now" && <NowPlayingPage />}
           {page === "search" && <SearchPage />}
+          {page === "moments" && <MomentsPage />}
           {page === "likes" && <LikesPage />}
           {page === "playlists" && <PlaylistsPage />}
           {page === "mine" && <LocalPlaylistsPage />}
@@ -324,14 +333,12 @@ export function App() {
           {page === "track" && <TrackPage />}
         </PageTransition>
       </main>
+      <PlayerBar/>
 
-      <AnimatePresence>{fullscreen && <FullscreenLyrics key="fullscreen-lyrics" />}</AnimatePresence>
+      <Suspense fallback={null}><AnimatePresence>{fullscreen && <FullscreenLyrics key="fullscreen-lyrics" />}</AnimatePresence></Suspense>
       <QueuePanel />
-      <CustomLyricsModal />
-      <LyricsPickerModal />
+      <DeferredLyricsDialogs/>
       <HelpModal />
-      <TapSyncModal />
-      <LrcEditorModal />
       <PlaylistPickerModal />
       <TrackMetaModal />
       <TrackContextMenu />
@@ -350,6 +357,7 @@ export function App() {
         </div>
       )}
     </div>
+    </MotionConfig>
   );
 }
 
@@ -361,20 +369,22 @@ function HelpModal() {
     ["Пробел", "плей / пауза"],
     ["← / →", "перемотка ±5 секунд"],
     ["Ctrl+← / Ctrl+→", "предыдущий / следующий трек"],
+    ["B", "сохранить момент"],
     ["L", "лайк текущего трека"],
     ["F", "полноэкранный текст"],
     ["M", "очередь"],
     ["Ctrl+K", "поиск"],
-    ["[ / ]", "сдвиг текста на ±0.1с (отстаёт — плюс, спешит — минус)"],
+    ["Ctrl+Alt+I", "скрыть или показать островок"],
+    ["[ / ]", "сдвиг текста на ±0,1 секунды"],
     ["?", "этот список"],
     ["Esc", "закрыть / вернуться назад"],
-    ["Медиа-клавиши клавиатуры", "плей / пауза, трек вперёд/назад — работают и из фона"],
+    ["Медиаклавиши", "управление в фоновом режиме"],
   ];
   return (
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[80] flex items-center justify-center p-6"
+          className="oc-overlay oc-keyboard" role="dialog" aria-modal="true" aria-label="Горячие клавиши"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -382,7 +392,7 @@ function HelpModal() {
           style={{ background: "rgba(0,0,0,0.6)", backdropFilter: "blur(8px)" }}
         >
           <motion.div
-            className="w-full max-w-[440px] rounded-3xl border border-white/[0.1] p-6 no-drag"
+            className="oc-dialog no-drag"
             initial={{ opacity: 0, scale: 0.94, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
@@ -390,7 +400,8 @@ function HelpModal() {
             onClick={(e) => e.stopPropagation()}
             style={{ background: "linear-gradient(180deg, #17171a, #101012)" }}
           >
-            <div className="text-[16px] font-extrabold mb-4">Горячие клавиши</div>
+            <div className="flex items-center justify-between mb-5"><h2>Горячие клавиши</h2>
+            <button className="oc-icon" aria-label="Закрыть" onClick={close}><X size={18}/></button></div>
             <div className="flex flex-col gap-2">
               {rows.map(([k, v]) => (
                 <div key={k} className="flex items-center justify-between gap-4 text-[13px]">
@@ -422,13 +433,13 @@ function PageTransition({
   prevRef.current = order;
 
   return (
-    <AnimatePresence mode="wait" initial={false} custom={dir}>
+    <AnimatePresence initial={false} custom={dir}>
       <motion.div
         key={pageKey}
         className="absolute inset-0"
-        initial={{ opacity: 0, x: dir * 34, filter: "blur(10px)" }}
-        animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
-        exit={{ opacity: 0, x: -dir * 26, filter: "blur(10px)" }}
+        initial={{ opacity: 0, x: dir * 13 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={{ opacity: 0, x: -dir * 10, pointerEvents:"none" }}
         transition={PAGE_SPRING}
       >
         <Suspense fallback={<div className="absolute inset-0" />}>{children}</Suspense>

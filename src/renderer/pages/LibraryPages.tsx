@@ -1,20 +1,15 @@
-// Три отдельных страницы библиотеки: Лайки, Плейлисты, История.
-// У каждой — заголовок, счётчик, кнопки «Играть»/«Перемешать»/«Обновить».
-// Без входа — карточка «Войти через SoundCloud». Лайки подгружаются при скролле.
-// Данные синхронизируются: пустой список добирается, устаревший (старше 45с)
-// плейлисты/история обновляются при открытии страницы и по таймеру — без циклов запросов.
+import { Link2, LoaderCircle, Plus, Search } from "lucide-react";
+import { api } from "../api";
 import { motion } from "framer-motion";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "../store";
 import { pluralTracks } from "../lib/format";
-import { PlaylistCard } from "../components/PlaylistCard";
+import { PlaylistCard, PlaylistTabs } from "../components/PlaylistCard";
 import { SkeletonGrid } from "../components/Skeleton";
 import { TrackCard } from "../components/TrackCard";
 import {
   ClockIcon,
   HeartIcon,
-  LogoutIcon,
-  MusicNoteIcon,
   PauseIcon,
   PlayIcon,
   RefreshIcon,
@@ -43,50 +38,6 @@ function useAutoRefresh(shouldLoad: () => boolean, load: () => void): void {
 }
 
 // ---------- общие куски ----------
-
-function LoginCard() {
-  const doLogin = useApp((s) => s.doLogin);
-  const [busy, setBusy] = useState(false);
-
-  return (
-    <div className="h-full flex items-center justify-center p-6">
-      <motion.div
-        initial={{ opacity: 0, y: 24, scale: 0.96 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ type: "spring", stiffness: 260, damping: 26 }}
-        className="glass glow-ring px-10 py-10 flex flex-col items-center gap-6 text-center max-w-[440px]"
-      >
-        <motion.div
-          className="w-20 h-20 rounded-3xl flex items-center justify-center text-[rgb(var(--oc-accent-rgb,225,6,19))]"
-          style={{ background: "rgba(var(--oc-accent-rgb, 225, 6, 19),0.1)", border: "1px solid rgba(var(--oc-accent-rgb, 225, 6, 19),0.35)" }}
-          animate={{ scale: [1, 1.06, 1] }}
-          transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
-        >
-          <HeartIcon size={36} />
-        </motion.div>
-        <div>
-          <h2 className="text-[21px] font-extrabold">Слушать своё</h2>
-          <p className="text-[13.5px] text-white/55 leading-relaxed mt-2">
-            Войдите в аккаунт SoundCloud — появятся ваши лайки, плейлисты и история прослушиваний, а кнопка сердечка
-            начнёт работать.
-          </p>
-        </div>
-        <button
-          className="px-6 py-3 rounded-xl text-[13.5px] font-bold text-white flex items-center gap-2.5 transition disabled:opacity-60"
-          style={{ background: "linear-gradient(135deg, rgb(var(--oc-accent-rgb, 225, 6, 19)), color-mix(in srgb, rgb(var(--oc-accent-rgb, 225, 6, 19)) 70%, #000))", boxShadow: "0 8px 28px rgba(var(--oc-accent-rgb, 225, 6, 19),0.45)" }}
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            void doLogin().finally(() => setBusy(false));
-          }}
-        >
-          {busy ? <Spinner size={15} /> : <LogoutIcon size={16} className="rotate-180" />}
-          Войти через SoundCloud
-        </button>
-      </motion.div>
-    </div>
-  );
-}
 
 function Empty({ icon, text }: { icon: React.ReactNode; text: string }) {
   return (
@@ -145,7 +96,7 @@ function ListHeader({
           <motion.button
             className="px-3 py-2 rounded-xl text-[12.5px] font-bold text-white/70 hover:text-white bg-white/[0.06] border border-white/[0.12] hover:bg-[rgba(var(--oc-accent-rgb,225,6,19),0.22)] hover:border-[rgba(var(--oc-accent-rgb,225,6,19),0.45)] transition flex items-center gap-2"
             whileTap={{ scale: 0.96 }}
-            title="Обновить с SoundCloud"
+            aria-label="Обновить с SoundCloud"
             onClick={onRefresh}
             disabled={refreshing}
           >
@@ -166,7 +117,7 @@ function ListHeader({
           }}
         >
           {inList && playing ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
-          Играть
+          {inList && playing ? "Пауза" : "Играть"}
         </motion.button>
         <motion.button
           className="px-4 py-2 rounded-xl text-[12.5px] font-bold text-white/85 bg-white/[0.06] border border-white/[0.12] hover:bg-[rgba(var(--oc-accent-rgb,225,6,19),0.22)] hover:border-[rgba(var(--oc-accent-rgb,225,6,19),0.45)] transition flex items-center gap-2 disabled:opacity-45"
@@ -179,12 +130,6 @@ function ListHeader({
       </div>
     </div>
   );
-}
-
-function pluralPlaylists(count: number): string {
-  if (count % 10 === 1 && count % 100 !== 11) return "плейлист";
-  if (count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14)) return "плейлиста";
-  return "плейлистов";
 }
 
 // ---------- лайки ----------
@@ -212,7 +157,7 @@ function LikesContent() {
 
   if (!likes.length && likesLoading) return <SkeletonGrid />;
   if (!likes.length) {
-    return <Empty icon={<HeartIcon size={26} />} text="Пока нет лайков. Ищи треки и жми сердечко — они появятся здесь." />;
+    return <Empty icon={<HeartIcon size={26} />} text="Пока нет лайков. Нажми на сердце рядом с треком, чтобы сохранить его здесь." />;
   }
 
   return (
@@ -253,11 +198,9 @@ export function LikesPage() {
   }, []);
   useAutoRefresh(shouldLoad, loadLikes);
 
-  if (!profile) return <LoginCard />;
-
   return (
     <div className="h-full flex flex-col px-6 py-5 gap-4 min-h-0">
-      <ListHeader title="Лайки" count={likes.length} unit="треков" tracks={likes} onRefresh={() => void loadLikes()} refreshing={likesLoading} />
+      <ListHeader title={profile ? "Лайки" : "Лайки на устройстве"} count={likes.length} unit="треков" tracks={likes} onRefresh={profile ? () => void loadLikes() : undefined} refreshing={likesLoading} />
       <div className="flex-1 min-h-0 overflow-y-auto pr-1 pb-2">
         <LikesContent />
       </div>
@@ -273,56 +216,63 @@ export function PlaylistsPage() {
   const playlistsLoading = useApp((s) => s.playlistsLoading);
   const loadPlaylists = useApp((s) => s.loadPlaylists);
 
-  // синхронизация: при открытии и раз в 45с подтягиваем плейлисты с SoundCloud
+  const saved = useApp(s=>s.savedPlaylists);
+  const [link,setLink] = useState("");
+  const [busy,setBusy] = useState(false);
   const shouldLoad = useCallback(() => {
-    const st = useApp.getState();
-    if (!st.profile || st.playlistsLoading) return false;
-    return st.playlists.length === 0 || Date.now() - st.playlistsAt > REFRESH_MS;
-  }, []);
-  useAutoRefresh(shouldLoad, loadPlaylists);
-
-  if (!profile) return <LoginCard />;
-
-  return (
-    <div className="h-full flex flex-col px-6 py-5 gap-4 min-h-0">
-      <div className="flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-baseline gap-3 min-w-0">
-          <h1 className="text-[22px] font-extrabold tracking-tight truncate">Плейлисты</h1>
-          <span className="text-[12.5px] text-white/45 tabular-nums">
-            {playlists.length} {pluralPlaylists(playlists.length)}
-          </span>
-        </div>
-        <motion.button
-          className="px-3 py-2 rounded-xl text-[12.5px] font-bold text-white/70 hover:text-white bg-white/[0.06] border border-white/[0.12] hover:bg-[rgba(var(--oc-accent-rgb,225,6,19),0.22)] hover:border-[rgba(var(--oc-accent-rgb,225,6,19),0.45)] transition flex items-center gap-2"
-          whileTap={{ scale: 0.96 }}
-          title="Обновить с SoundCloud"
-          onClick={() => void loadPlaylists()}
-          disabled={playlistsLoading}
-        >
-          <span className={playlistsLoading ? "animate-spin" : ""}>
-            <RefreshIcon size={14} />
-          </span>
-          Обновить
-        </motion.button>
-      </div>
-      <div className="flex-1 min-h-0 overflow-y-auto pr-1 pb-2">
-        {!playlists.length && playlistsLoading ? (
-          <SkeletonGrid />
-        ) : !playlists.length ? (
-          <Empty
-            icon={<MusicNoteIcon size={26} />}
-            text="Плейлистов пока нет — создайте их на SoundCloud, и они появятся здесь."
-          />
-        ) : (
-          <div className="grid grid-cols-2 gap-3">
-            {playlists.map((p: ScPlaylist, i) => (
-              <PlaylistCard key={p.id} playlist={p} index={i} />
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+    const s = useApp.getState();
+    return Boolean(s.profile && !s.playlistsLoading && Date.now()-s.playlistsAt>REFRESH_MS);
+  },[]);
+  useAutoRefresh(shouldLoad,loadPlaylists);
+  const save = async () => {
+    if (busy || !link.trim()) return;
+    const app=useApp.getState();
+    if(!/^https:\/\/(?:(?:www|m|on)\.)?soundcloud\.com\/\S+/i.test(link.trim())){
+      app.toast("Нужна ссылка на плейлист SoundCloud","error");return;
+    }
+    setBusy(true);
+    try {
+      const result=await api().resolve(link.trim());
+      if(result.type!=="playlist"){app.toast("Это трек. Вставь ссылку на плейлист");return;}
+      const s=useApp.getState();
+      if(s.savedPlaylists.some(p=>p.id===result.playlist.id) || s.playlists.some(p=>p.id===result.playlist.id)){
+        s.toast("Плейлист уже в коллекции");
+      } else s.toggleSavedPlaylist(result.playlist);
+      setLink("");
+    } catch(e) { app.toast((e as Error).message,"error"); }
+    finally {setBusy(false);}
+  };
+  function findPlaylists(){
+    const s=useApp.getState();
+    s.setQuery("");s.setSearchTab("playlists");s.setPage("search");
+    document.getElementById("oc-search")?.focus();
+  }
+  const cards = (items:ScPlaylist[]) => <div className="oc-playlist-cards">{items.map(p=>
+    <PlaylistCard playlist={p} key={p.id}/>)}</div>;
+  return <div className="oc-page oc-library">
+    <div className="oc-library-head"><h1>Плейлисты</h1><PlaylistTabs/></div>
+    <form className="oc-add-link" onSubmit={e=>{e.preventDefault();void save()}}>
+      <label><Link2 size={17}/><input className="oc-input" aria-label="Ссылка на плейлист" type="url"
+        value={link} onChange={e=>setLink(e.target.value)} placeholder="Вставь ссылку на плейлист SoundCloud" disabled={busy}/></label>
+      <button className="oc-primary" disabled={busy||!link.trim()}>
+        {busy?<LoaderCircle size={16} className="animate-spin"/>:<Plus size={16}/>}Сохранить</button>
+      <button type="button" onClick={findPlaylists} className="oc-secondary"><Search size={16}/>Найти</button>
+    </form>
+    <h2>Сохранённые <span>{saved.length}</span></h2>
+    {saved.length?cards(saved):<div className="oc-collection-empty">
+      <div><strong>Сохрани подборки других авторов</strong>
+      <p>Вставь ссылку выше или нажми на закладку в поиске. При открытии список треков обновится.</p></div>
+      <button className="oc-secondary" onClick={findPlaylists}><Search size={16}/>Поиск плейлистов</button>
+    </div>}
+    <h2>Мои в SoundCloud {profile && <><span>{playlists.length}</span>
+      <button className="oc-icon" aria-label="Обновить плейлисты" disabled={playlistsLoading} onClick={()=>void loadPlaylists()}>
+        <RefreshIcon size={16} className={playlistsLoading?"animate-spin":""}/></button></>}</h2>
+    {!profile ? <div className="oc-collection-empty">
+      <div><strong>Подключи свой аккаунт</strong><p>Свои плейлисты можно создавать и без входа на вкладке «На устройстве».</p></div>
+      <button className="oc-secondary" onClick={()=>useApp.getState().openAccounts()}>Войти в SoundCloud</button>
+    </div> : playlists.length?cards(playlists):playlistsLoading?<SkeletonGrid/>:
+      <p className="oc-note">Чтобы создать плейлист, нажми на плюс рядом с треком и выбери SoundCloud.</p>}
+  </div>;
 }
 
 // ---------- история ----------
@@ -333,7 +283,7 @@ function HistoryContent() {
 
   if (!history.length && historyLoading) return <SkeletonGrid />;
   if (!history.length) {
-    return <Empty icon={<ClockIcon size={26} />} text="История пуста: включите трек — и он появится здесь." />;
+    return <Empty icon={<ClockIcon size={26} />} text="Включи первый трек, и он появится здесь." />;
   }
   return (
     <div className="grid grid-cols-2 gap-3">
@@ -357,11 +307,9 @@ export function HistoryPage() {
   }, []);
   useAutoRefresh(shouldLoad, loadHistory);
 
-  if (!profile) return <LoginCard />;
-
   return (
     <div className="h-full flex flex-col px-6 py-5 gap-4 min-h-0">
-      <ListHeader title="История" count={history.length} unit="треков" tracks={history} onRefresh={() => void loadHistory()} refreshing={historyLoading} />
+      <ListHeader title="История" count={history.length} unit="треков" tracks={history} onRefresh={profile ? () => void loadHistory() : undefined} refreshing={historyLoading} />
       <div className="flex-1 min-h-0 overflow-y-auto pr-1 pb-2">
         <HistoryContent />
       </div>

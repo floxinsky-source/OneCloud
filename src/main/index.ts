@@ -7,6 +7,8 @@ import { IPC } from "../shared/ipc";
 import type { SearchType, Settings, TrackMeta } from "../shared/types";
 import type { ImportTrackItem, LocalPlaylist } from "../shared/types";
 import * as auth from "./auth";
+import { openWebAccount } from "./webAccount";
+import { onSessionExpired } from "./oauth";
 import * as discord from "./discord";
 import { fetchSpotifyPlaylist, fetchYandexPlaylist, fetchYoutubePlaylist, matchOne, parseImportFile } from "./import";
 import * as services from "./services";
@@ -38,7 +40,7 @@ import {
   setQuitting,
   setSplashStatus,
 } from "./window";
-import { readToken } from "./token";
+import { readProfile } from "./token";
 import { checkNow as checkUpdates, initUpdater, quitAndInstall } from "./updater";
 
 // SMTC: обложка/кнопки в системной панели громкости Windows (MediaSessionService)
@@ -47,27 +49,33 @@ try {
 } catch {
   // старые версии Electron не знают этот флаг — не критично
 }
-// протокол onecloud:// — обратный вызов авторизации Last.fm
-lastfm.registerProtocol();
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
   app.setAppUserModelId("com.onecloud.music");
+  // Только основной установленный экземпляр регистрирует OAuth callback.
+  if(app.isPackaged)lastfm.registerProtocol();
+  onSessionExpired(()=>getMainWindow()?.webContents.send(IPC.sessionExpired));
 
   app.on("second-instance", (_event, argv) => {
     // повторный запуск с onecloud://auth/lastfm?token=… — забираем токен авторизации
-    lastfm.handleSecondInstance(argv);
+    const redirect = argv.find((value) => value.startsWith("onecloud://auth/soundcloud?"));
+    if (redirect) void auth.handleAuthUrl(redirect);
+    else lastfm.handleSecondInstance(argv);
     const win = getMainWindow();
     if (win) {
       if (win.isMinimized()) win.restore();
+      if (!win.isVisible()) win.show();
       win.focus();
     }
   });
 
-  app.on("open-url", (_event, url) => {
-    lastfm.handleAuthUrl(url);
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    if (url.startsWith("onecloud://auth/soundcloud?")) void auth.handleAuthUrl(url);
+    else lastfm.handleAuthUrl(url);
   });
 
   app.whenReady().then(() => {
@@ -115,7 +123,7 @@ async function bootstrap(): Promise<void> {
 
   setSplashStatus("Запуск...");
   // client_id в фоне — не блокируем показ окна
-  void sc.ensureClientId().catch((err: Error) => {
+  if(!readProfile())void sc.ensureClientId().catch((err: Error) => {
     console.error("[soundcloud] client_id:", err.message);
   });
 
@@ -124,10 +132,8 @@ async function bootstrap(): Promise<void> {
     for (const line of runLyricsSelfTests()) console.log(`[lyrics-test] ${line}`);
   }
 
-  const token = await readToken();
-  setSplashStatus(token ? "Вход в аккаунт..." : "Запуск...");
-  const profile = await auth.restoreSession().catch(() => null);
-  setSplashStatus(profile ? "Загрузка плейлистов..." : "Почти готово...");
+  // The renderer restores once after settings load. Do not block startup on the network.
+  setSplashStatus(readProfile() ? "Открываем медиатеку…" : "Почти готово…");
 
   // предохранитель: если renderer не сообщил о готовности — показываем окно
   setTimeout(() => requestFinishSplash(), 12000);
@@ -312,6 +318,7 @@ function writeTrackMeta(trackId: number, patch: Partial<TrackMeta>): TrackMeta {
   return next;
 }
 
+let lastSystemSettings = "";
 function registerIpc(): void {
   // SoundCloud
   ipcMain.handle(IPC.search, (_e, query: string, type: SearchType) => sc.search(query, type));
@@ -343,7 +350,14 @@ function registerIpc(): void {
   ipcMain.handle(IPC.lyricsGeniusStatus, () => genius.getGeniusStatus());
   ipcMain.handle(IPC.lyricsGeniusSave, (_e, token?: string) => genius.saveGeniusToken(token));
   ipcMain.handle(IPC.lyricsByLine, (_e, line: string) => searchLyricsByLine(String(line ?? "")));
-  ipcMain.handle(IPC.authToken, (_e, input: string) => auth.loginWithToken(String(input ?? "")));
+  ipcMain.handle(IPC.authStatus, () => auth.status());
+  ipcMain.handle(IPC.webAccount, (event,mode)=>{
+    const parent=getMainWindow();
+    if(!parent || event.sender!==parent.webContents)throw new Error("Окно недоступно");
+    return openWebAccount(mode,parent);
+  });
+  ipcMain.handle(IPC.authCancel, () => auth.cancelLogin());
+  ipcMain.handle(IPC.authCached, () => readProfile());
   ipcMain.handle(IPC.sysMem, () => os.totalmem());
 
   // Локальные плейлисты и импорт
@@ -427,10 +441,42 @@ function registerIpc(): void {
   });
 
   // Настройки: сохранение также переприменяет автозапуск и горячую клавишу
-  ipcMain.handle(IPC.settingsLoad, () => readJson<Settings | null>("settings", null));
-  ipcMain.handle(IPC.settingsSave, (_e, s: Settings) => {
-    writeJson("settings", s);
-    applyStartupSettings();
+  ipcMain.handle(IPC.collectionLoad, () => readJson("collection", { guestLikes: [], savedPlaylists: [], moments: [] }));
+  ipcMain.handle(IPC.collectionSave, (_e, collection: import("../shared/types").Collection) => {
+    if (!Array.isArray(collection?.guestLikes) || !Array.isArray(collection.savedPlaylists) || !Array.isArray(collection.moments)) {
+      throw new Error("Неверный формат медиатеки");
+    }
+    writeJson("collection", collection);
+  });
+  // Checkpoints during playback are tiny, even with thousands of queued tracks.
+  ipcMain.handle(IPC.settingsLoad, () => {
+    const settings = readJson<(Settings & {savedAt?: number}) | null>("settings", null);
+    const checkpoint = readJson<{track:number;seconds:number;savedAt:number}|null>("position",null);
+    if (checkpoint && settings?.lastTrack?.id===checkpoint.track && checkpoint.savedAt>(settings.savedAt??0)) {
+      settings.lastPos=checkpoint.seconds;
+    }
+    return settings;
+  });
+  ipcMain.on(IPC.positionSave, (event,track:number,seconds:number) => {
+    if(event.sender!==getMainWindow()?.webContents || !Number.isSafeInteger(track) || !Number.isFinite(seconds) || seconds<0)return;
+    try { writeJson("position",{track,seconds,savedAt:Date.now()}); }
+    catch { console.warn("Не удалось сохранить позицию"); }
+  });
+  function saveSettings(s:Settings){
+    writeJson("settings", {...s, savedAt:Date.now()});
+    const next = JSON.stringify([s.ui.autostart, s.ui.toggleHotkey, s.ui.likeHotkey, s.ui.nextHotkey, s.ui.prevHotkey, s.ui.discordOn, s.ui.discordClientId]);
+    if (next !== lastSystemSettings) {
+      applyStartupSettings();
+      lastSystemSettings = next;
+    }
+  }
+  ipcMain.handle(IPC.settingsSave, (_e, s: Settings) => saveSettings(s));
+  ipcMain.on(IPC.settingsFlush, (event, s: Settings) => {
+    try {
+      if(event.sender!==getMainWindow()?.webContents) { event.returnValue=false;return; }
+      saveSettings(s);
+      event.returnValue=true;
+    }catch {event.returnValue=false;}
   });
 
   // Обновления
@@ -440,6 +486,10 @@ function registerIpc(): void {
   // Окно
   ipcMain.handle(IPC.winIsMaximized, () => getMainWindow()?.isMaximized() ?? false);
   ipcMain.on(IPC.winMinimize, () => getMainWindow()?.minimize());
+  ipcMain.on(IPC.winFullscreen,(e,on:boolean)=>{
+    const win=getMainWindow();
+    if (win && e.sender===win.webContents && typeof on==="boolean" && on!==win.isFullScreen()) win.setFullScreen(on);
+  });
   ipcMain.on(IPC.winToggleMax, () => {
     const win = getMainWindow();
     if (!win) return;

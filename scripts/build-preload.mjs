@@ -1,4 +1,4 @@
-// Сборка preload-скриптов (index и splash): два отдельных прохода Vite, каждый вход —
+// Сборка preload-скриптов (index, splash, island): отдельные проходы Vite, каждый вход —
 // один самодостаточный CJS-файл. Чанки недопустимы: в sandbox-preload Electron
 // относительные require не работают. Внешние зависимости — только electron.
 import { build } from "vite";
@@ -23,10 +23,10 @@ const preloadConfig = (entryName) => ({
       formats: ["cjs"],
       fileName: () => `${entryName}.js`,
     },
-    rollupOptions: {
+    rolldownOptions: {
       external: ["electron"],
       output: {
-        inlineDynamicImports: true,
+        codeSplitting: false,
       },
     },
   },
@@ -46,7 +46,7 @@ const unexpected = files.filter((f) => !["index.js", "splash.js", "island.js"].i
 if (unexpected.length) {
   console.warn(`[preload] предупреждение: лишние файлы в dist/preload: ${unexpected.join(", ")}`);
 } else {
-  console.log("[preload] готово: index.js, splash.js — без чанков");
+  console.log("[preload] готово: index.js, splash.js, island.js — без чанков");
 }
 
 // иконка трея рядом с main-бандлом: в сборке asar путь __dirname/dist/main/icon.png

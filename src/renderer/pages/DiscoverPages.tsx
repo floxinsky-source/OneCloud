@@ -13,7 +13,7 @@ function PageHead({ title, onBack, onRefresh, refreshing }: { title: string; onB
   return (
     <div className="flex items-center gap-3">
       {onBack && (
-        <button className="p-2 rounded-xl text-white/50 hover:text-white hover:bg-white/[0.09] transition" title="Назад" onClick={onBack}>
+        <button className="p-2 rounded-xl text-white/50 hover:text-white hover:bg-white/[0.09] transition" aria-label="Назад" onClick={onBack}>
           <ChevronLeftIcon size={20} />
         </button>
       )}
@@ -21,7 +21,7 @@ function PageHead({ title, onBack, onRefresh, refreshing }: { title: string; onB
       {onRefresh && (
         <button
           className="p-2 rounded-xl text-white/50 hover:text-white hover:bg-white/[0.09] transition"
-          title="Обновить"
+          aria-label="Обновить"
           onClick={onRefresh}
           disabled={refreshing}
         >
@@ -124,7 +124,7 @@ export function ChartsPage() {
   const goBack = useApp((s) => s.goBack);
 
   useEffect(() => {
-    if (!charts.length) void loadCharts();
+    if (!charts.length && !chartsLoading) void loadCharts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -11,7 +11,11 @@ import { useApp } from "../store";
 import { formatTime } from "../lib/format";
 import { BRAND_RED } from "../lib/paletteColor";
 import { Cover } from "./Cover";
-import { Equalizer } from "./Equalizer";
+import { Captions, ChevronRight, Sparkles } from "lucide-react";
+import { SCENES } from "../lib/scenes";
+import { MomentButton } from "./PlayerBar";
+import { LikeButton } from "./LikeButton";
+import { GlassLens } from "./GlassLens";
 import { KinoLyrics, SyncedLyrics } from "./SyncedLyrics";
 import { LyricsTools } from "./LyricsTools";
 import { ProgressBar } from "./ProgressBar";
@@ -47,6 +51,9 @@ export function FullscreenLyrics() {
   }, []);
   /** обложка и название — только по кнопке, сами больше не исчезают */
   const [mediaOn, setMediaOn] = useState(true);
+  const [showText,setShowText]=useState(true);
+  const ultra=useApp(s=>s.ui.profile==="ultra");
+  const reduced=useApp(s=>s.ui.reduceMotion||s.ui.profile==="ultra");
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -63,9 +70,13 @@ export function FullscreenLyrics() {
     bump();
     const el = rootRef.current;
     el?.addEventListener("mousemove", bump);
+    el?.addEventListener("focusin",bump);
+    window.addEventListener("keydown",bump);
     el?.addEventListener("mousedown", bump);
     return () => {
       el?.removeEventListener("mousemove", bump);
+      el?.removeEventListener("focusin",bump);
+      window.removeEventListener("keydown",bump);
       el?.removeEventListener("mousedown", bump);
       if (hideTimer.current) clearTimeout(hideTimer.current);
     };
@@ -74,6 +85,7 @@ export function FullscreenLyrics() {
   // при паузе управление всегда видно
   useEffect(() => {
     if (!playing) setControlsVisible(true);
+    else bumpRef.current();
   }, [playing]);
 
   const hasTimings = lyrics?.kind === "synced" || lyrics?.kind === "estimated";
@@ -95,17 +107,21 @@ export function FullscreenLyrics() {
     return palette;
   }, [fsBg, palette]);
   // пятна рисуются по настройке; в «Чёрном» их нет вообще (чистый фон)
-  const blobsOn = fsBlobs && fsBg !== "black";
+  const blobsOn = fsBlobs && fsBg !== "black" && !ultra;
+  const currentScene=SCENES.findIndex(s=>s.key===vizScene);
+  const lyricsVisible=showText||!visualizerOn||ultra;
+  const coverVisible=mediaOn&&!focusOn&&lyricsVisible;
+  const cycleScene=()=>store().setUi({visualizer:true,vizScene:SCENES[visualizerOn?(currentScene+1)%SCENES.length:Math.max(0,currentScene)].key});
 
   return (
     <motion.div
       ref={rootRef}
-      data-fs-root
+      data-fs-root data-art-only={!lyricsVisible} data-scene={vizScene} data-playing={playing}
       className="fixed inset-0 z-50 overflow-hidden flex flex-col"
       style={{ cursor: controlsVisible ? "default" : "none" }}
-      initial={{ opacity: 0, scale: 0.94, filter: "blur(16px)" }}
-      animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-      exit={{ opacity: 0, scale: 0.96, filter: "blur(16px)" }}
+      initial={{ opacity: 0, scale: reduced?1:.987 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: reduced?1:.99 }}
       transition={spring}
     >
       {/* фон: чёрный + анимированный меш из цветов (пятна плывут transform-ом);
@@ -155,13 +171,13 @@ export function FullscreenLyrics() {
         </>
       )}
       {/* визуализатор в цветах фона/обложки (пульс и частицы в такт музыке) */}
-      {visualizerOn && (
+      {visualizerOn && !ultra && (
         <div className="absolute inset-0 z-[5]">
           <Visualizer
             colors={[eff.accent, eff.accent2, eff.light]}
             scene={vizScene}
             intensity={vizIntensity}
-            anchor={mediaOn && !focusOn ? "cover" : "center"}
+            anchor={coverVisible ? "cover" : "center"}
           />
         </div>
       )}
@@ -183,21 +199,27 @@ export function FullscreenLyrics() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -14 }}
             transition={{ duration: 0.25 }}
-            className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-7 pt-6"
+            className="oc-fs-head absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-4 px-7 pt-5"
           >
             <div className="flex items-center gap-3 min-w-0">
-              {playing && <Equalizer playing bars={4} />}
-              <div className="min-w-0">
-                <div className="font-bold text-[15px] truncate max-w-[420px]">{current?.title}</div>
-                <div className="text-[12px] text-white/50 truncate max-w-[420px]">{current?.user.username}</div>
-              </div>
-              <LyricsTools fs={{ focusOn, setFocusOn, mediaOn, setMediaOn }} onOpenChange={onMenuOpen} />
+              {!ultra && <button className="oc-secondary oc-fs-scene" onClick={cycleScene} aria-label="Следующая сцена">
+                <Sparkles size={16}/>{visualizerOn?SCENES[currentScene]?.label??"Сцена":"Эффекты"}<ChevronRight size={15}/>
+              </button>}
+              {visualizerOn && !ultra && <button className="oc-secondary" onClick={()=>setShowText(v=>!v)}
+                aria-label="Только визуализатор" aria-pressed={!lyricsVisible}>
+                <Captions size={17}/>{lyricsVisible?"Только сцена":"Вернуть текст"}
+              </button>}
+              {!coverVisible && <div className="min-w-0 max-w-[34vw]">
+                <div className="font-semibold text-[14px] truncate">{current?.title}</div>
+                <div className="text-[12px] text-white/60 truncate">{current?.user.username}</div>
+              </div>}
             </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex items-center justify-end gap-2">
+              <LyricsTools fs={{focusOn,setFocusOn,mediaOn,setMediaOn}} onOpenChange={onMenuOpen}/>
               <motion.button
                 type="button"
                 className="btn-icon"
-                title="Выйти из полноэкранного текста (Esc)"
+                aria-label="Выйти из полноэкранного текста (Esc)"
                 whileTap={{ scale: 0.9 }}
                 onClick={() => store().setFullscreen(false)}
               >
@@ -209,10 +231,10 @@ export function FullscreenLyrics() {
       </AnimatePresence>
 
       {/* тело: слева обложка с отражением, справа текст */}
-      <div className="relative z-10 flex-1 min-h-0 flex gap-6 px-7 py-4">
+      {lyricsVisible && <div className="oc-fs-body absolute top-[9vh] bottom-[11vh] inset-x-0 z-10 min-h-0 flex gap-7 px-7 py-4">
         {/* левая колонка (в режиме «Фокус» скрыта; прячется только по кнопке — сама больше не исчезает) */}
         <AnimatePresence>
-          {mediaOn && !focusOn && (
+          {coverVisible && (
             <motion.div
               key="fs-left"
               initial={{ opacity: 0, x: -30 }}
@@ -255,7 +277,7 @@ export function FullscreenLyrics() {
                 />
               </div>
               <div className="text-center px-2 max-w-full">
-                <div className="text-[15px] font-extrabold truncate max-w-full" title={current?.title}>
+                <div className="text-[15px] font-extrabold truncate max-w-full" aria-label={current?.title}>
                   {current?.title}
                 </div>
                 <div className="text-[12.5px] text-white/50 truncate max-w-full mt-0.5">{current?.user.username}</div>
@@ -300,7 +322,7 @@ export function FullscreenLyrics() {
                 Текста для этого трека не нашлось. Можно выбрать похожий вариант, вставить свой текст или LRC — он
                 сохранится и будет приоритетным.
               </div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap justify-center items-center gap-2.5">
                 <button
                   className="px-5 py-2.5 rounded-xl text-[13px] font-bold text-white transition flex items-center gap-2"
                   style={{ background: "linear-gradient(135deg, rgb(var(--oc-accent-rgb, 225, 6, 19)), color-mix(in srgb, rgb(var(--oc-accent-rgb, 225, 6, 19)) 70%, #000))" }}
@@ -325,7 +347,7 @@ export function FullscreenLyrics() {
             </div>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* мини-управление внизу */}
       <AnimatePresence>
@@ -336,13 +358,14 @@ export function FullscreenLyrics() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 16 }}
             transition={{ duration: 0.25 }}
-            className="relative z-20 flex items-center gap-4 px-7 pb-5 pt-1"
+            className="oc-fs-controls absolute z-20 flex items-center gap-4"
           >
+            <GlassLens radius={34}/>
             <div className="flex items-center gap-1.5 shrink-0">
               <motion.button
                 type="button"
                 className="btn-ctl"
-                title="Предыдущий"
+                aria-label="Предыдущий"
                 whileTap={{ scale: 0.9 }}
                 onClick={() => store().prev()}
               >
@@ -350,13 +373,13 @@ export function FullscreenLyrics() {
               </motion.button>
               <motion.button
                 type="button"
-                className="w-14 h-14 rounded-full flex items-center justify-center text-white"
+                className="w-11 h-11 rounded-full flex items-center justify-center text-white"
                 style={{
                   background: `linear-gradient(135deg, ${eff.accent}, ${eff.mid})`,
                   boxShadow: `0 6px 24px rgba(var(--oc-accent-rgb, 225, 6, 19), 0.5)`,
                   transition: "background 1.2s ease",
                 }}
-                title={playing ? "Пауза" : "Играть"}
+                aria-label={playing||buffering ? "Пауза" : "Играть"}
                 whileTap={{ scale: 0.9 }}
                 whileHover={{ scale: 1.06 }}
                 transition={{ type: "spring", stiffness: 480, damping: 20 }}
@@ -373,7 +396,7 @@ export function FullscreenLyrics() {
               <motion.button
                 type="button"
                 className="btn-ctl"
-                title="Следующий"
+                aria-label="Следующий"
                 whileTap={{ scale: 0.9 }}
                 onClick={() => store().next()}
               >
@@ -384,6 +407,8 @@ export function FullscreenLyrics() {
             <div className="flex-1 flex items-center gap-3">
               <FsProgressRow />
             </div>
+            <MomentButton/>
+            {current&&<LikeButton track={current} size={19}/>}
           </motion.div>
         )}
       </AnimatePresence>

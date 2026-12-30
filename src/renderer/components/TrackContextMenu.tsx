@@ -47,7 +47,6 @@ export function TrackContextMenu() {
   const menu = useApp((s) => s.menu);
   const closeMenu = useApp((s) => s.closeMenu);
   const liked = useApp((s) => (s.menu ? Boolean(s.likedIds[s.menu.track.id]) : false));
-  const canWritePlaylists = useApp((s) => s.profile != null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const ref = useRef<HTMLDivElement>(null);
 
@@ -57,7 +56,7 @@ export function TrackContextMenu() {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const x = Math.min(menu.x + 6, w - WIDTH - 12);
-    const y = Math.min(menu.y + 4, h - 430);
+    const y = Math.min(menu.y + 4, h - (ref.current?.offsetHeight??430) - 12);
     setPos({ x: Math.max(10, x), y: Math.max(10, y) });
   }, [menu]);
 
@@ -67,7 +66,7 @@ export function TrackContextMenu() {
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) closeMenu();
     };
-    const onScroll = () => closeMenu();
+    const onScroll=(e:WheelEvent)=>{ if(!ref.current?.contains(e.target as Node))closeMenu(); };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("wheel", onScroll, { passive: true });
     return () => {
@@ -99,7 +98,7 @@ export function TrackContextMenu() {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: -6 }}
           transition={{ type: "spring", stiffness: 480, damping: 30 }}
-          className="fixed z-[80] glass glass-blur rounded-2xl p-1.5 shadow-[0_16px_50px_rgba(0,0,0,0.6)]"
+          aria-label="Меню трека" className="oc-track-menu fixed z-[80] glass glass-blur rounded-2xl p-1.5 shadow-[0_16px_50px_rgba(0,0,0,0.6)]"
           style={{ left: pos.x, top: pos.y, width: WIDTH }}
           onContextMenu={(e) => e.preventDefault()}
         >
@@ -113,13 +112,12 @@ export function TrackContextMenu() {
             onClick={act(() => st().playNext(t))}
           />
           <Item icon={<PlusIcon size={15} />} label="Добавить в очередь" onClick={act(() => st().addToQueue(t))} />
-          {canWritePlaylists && (
             <Item
               icon={<ListPlusIcon size={15} />}
               label="Добавить в плейлист"
               onClick={act(() => st().openPicker(t))}
             />
-          )}
+
           <Item
             icon={<HeartIcon size={15} filled={liked} />}
             label={liked ? "Убрать лайк" : "Лайк"}

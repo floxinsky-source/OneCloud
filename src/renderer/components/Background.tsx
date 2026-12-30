@@ -16,7 +16,8 @@ function softCircle(size: number, color: string, opacityInner: number, opacityOu
 function useBeat(ref: React.RefObject<HTMLDivElement | null>, active: boolean): void {
   const playing = useApp((s) => s.playing);
   const fullscreen = useApp((s) => s.fullscreen);
-  const on = active && playing && !fullscreen; // в полноэкранном режиме пульсом занят Visualizer
+  const reduced = useApp(s=>s.ui.reduceMotion);
+  const on = active && playing && !fullscreen && !reduced; // в полноэкранном режиме пульсом занят Visualizer
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -30,9 +31,11 @@ function useBeat(ref: React.RefObject<HTMLDivElement | null>, active: boolean): 
     let lastBass = 0;
     let cool = 0;
     let last = performance.now();
+    const targets=document.getElementsByClassName("beat");
     const step = () => {
       raf = requestAnimationFrame(step);
       const now = performance.now();
+      if (document.hidden || now-last<33)return;
       const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
       last = now;
       const a = engine.getAnalysis();
@@ -47,7 +50,7 @@ function useBeat(ref: React.RefObject<HTMLDivElement | null>, active: boolean): 
       const v = (pulse * 0.75 + bass * 0.35).toFixed(3);
       el.style.setProperty("--oc-beat", v);
       // только помеченные элементы: переменная на :root пересчитывала бы весь документ
-      document.querySelectorAll<HTMLElement>(".beat").forEach((n) => n.style.setProperty("--oc-beat", v));
+      for(const target of targets) (target as HTMLElement).style.setProperty("--oc-beat", v);
     };
     raf = requestAnimationFrame(step);
     return () => {
@@ -74,7 +77,6 @@ export function Background() {
 
   // масштаб радиусов под интенсивность (раньше крутил blur-радиус);
   // пресет темы дополнительно приглушает свечения (AMOLED/Carbon/Mono)
-  const themeK = Number(getComputedStyle(document.documentElement).getPropertyValue("--oc-glow-scale") || "1") || 1;
   const k = Math.max(0.55, Math.min(1.6, blurIntensity));
 
   return (
@@ -82,11 +84,11 @@ export function Background() {
       {/* единственный большой слой свечения из цвета обложки */}
       <div
         className="absolute w-[720px] h-[720px] rounded-full"
-        style={{ left: "calc(8% - 120px)", top: "calc(4% - 140px)", background: softCircle(300 * k, "var(--oc-accent, #c4000f)", 0.3), transition: "background 1.2s ease", opacity: `calc((0.8 + var(--oc-beat, 0) * 0.6) * ${themeK.toFixed(2)})`, transform: "scale(calc(1 + var(--oc-beat, 0) * 0.14))" }}
+        style={{ left: "calc(8% - 120px)", top: "calc(4% - 140px)", background: softCircle(300 * k, "var(--oc-accent, #c4000f)", 0.3), transition: "background 1.2s ease", opacity: `calc((0.25 + var(--oc-beat, 0) * 0.19) * var(--oc-glow-scale, 1))`, transform: "scale(calc(1 + var(--oc-beat, 0) * 0.14))" }}
       />
       <div
         className="absolute w-[560px] h-[560px] rounded-full"
-        style={{ right: "calc(2% - 100px)", bottom: "calc(2% - 110px)", background: softCircle(230 * k, "var(--oc-accent, #c4000f)", 0.13), transition: "background 1.4s ease", opacity: `calc((0.8 + var(--oc-beat, 0) * 0.9) * ${themeK.toFixed(2)})`, transform: "scale(calc(1 + var(--oc-beat, 0) * 0.18))" }}
+        style={{ right: "calc(2% - 100px)", bottom: "calc(2% - 110px)", background: softCircle(230 * k, "var(--oc-accent, #c4000f)", 0.13), transition: "background 1.4s ease", opacity: `calc((0.19 + var(--oc-beat, 0) * 0.25) * var(--oc-glow-scale, 1))`, transform: "scale(calc(1 + var(--oc-beat, 0) * 0.18))" }}
       />
       {/* кровавая вспышка по краям на удар */}
       <div className="absolute inset-0 beat-edge" />

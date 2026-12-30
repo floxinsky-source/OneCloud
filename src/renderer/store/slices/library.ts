@@ -1,19 +1,37 @@
 // Слайс аккаунта и библиотеки: лайки, плейлисты, история, сервисы, локальные плейлисты.
 import type { StateCreator } from "zustand";
+import { engine } from "../../audio/engine";
 import { api } from "../../api";
+import { atPosition } from "../../lib/lineAt";
 import { mergeHistory } from "../helpers";
 import type { AppStore, LibrarySlice } from "../types";
 
-/**
- * Лайки, отправленные на сервер, но ещё не подтверждённые им (идёт запрос).
- * Нужны, чтобы тихая пересинхронизация (syncAccount/loadLikes) не «моргнула»
- * и не откатила только что поставленный лайк до прихода ответа API.
- * Сюда попадают только ПОСТАВЛЕННЫЕ лайки: убранный лайк просто дожидается
- * серверной правды (отсутствие в выдаче = не лайкнут).
- */
-const pendingLikeIds = new Set<number>();
+import type { ScTrack } from "../../../shared/types";
 
-export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, get) => ({
+const ids = (tracks: ScTrack[]) => Object.fromEntries(tracks.map(t => [t.id, true as const]));
+function persistLocal(s: AppStore) {
+  const { guestLikes, savedPlaylists, moments } = s;
+  void api().saveCollection({ guestLikes, savedPlaylists, moments })
+    .catch(() => s.toast("Не удалось сохранить медиатеку на диске", "error"));
+}
+function patchLike(likes: ScTrack[], track: ScTrack, add: boolean) {
+  const rest = likes.filter(t => t.id !== track.id);
+  return add ? [track, ...rest] : rest;
+}
+
+export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, get) => {
+  // Keep changes made while a page of likes is in flight. Fetching the rest of
+  // the library should neither undo the click nor discard all other tracks.
+  let pending = new Set<number>();
+  let duringSync: Set<number> | null = null;
+  let account = 0;
+  function resetAccount() {
+    engine.clearPrefetch();
+    account++;
+    pending = new Set();
+    duringSync = null;
+  }
+  return {
   profile: null,
   services: [],
   accountsOpen: false,
@@ -34,152 +52,165 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
 
   localPlaylists: [],
 
+  guestLikes: [],
+  savedPlaylists: [],
+  moments: [],
+  useGuestLibrary: () => {
+    resetAccount();
+    const likes = get().guestLikes;
+    set({ profile: null, likes, likedIds: ids(likes), likesNext: null, playlists: [], history: get().localHistory,
+      likesLoading: false, playlistsLoading: false, historyLoading: false, likesAt: 0, historyAt: 0, playlistsAt: 0,
+      feed: [], feedAt: 0, following: null });
+  },
+  toggleSavedPlaylist: (playlist) => {
+    const saved = get().savedPlaylists;
+    const exists = saved.some(p => p.id === playlist.id);
+    // Закладка хранит только метаданные. Актуальный состав загружаем при открытии.
+    set({ savedPlaylists: exists ? saved.filter(p => p.id !== playlist.id) : [{ ...playlist, artwork_url: playlist.artwork_url || playlist.tracks?.[0]?.artwork_url || null, tracks: [] }, ...saved] });
+    persistLocal(get());
+    get().toast(exists ? "Убрано из сохранённых" : "Плейлист сохранён на этом устройстве", "success");
+  },
+  toggleMoment: () => {
+    const { current, position, moments, lyrics, lyricsOffset } = get();
+    if (!current) return;
+    const time = Math.max(0, Math.floor(position));
+    const existing = moments.find(m => m.track.id === current.id && Math.abs(m.time - time) <= 2);
+    const line=lyrics && (lyrics.kind==="synced"||lyrics.kind==="estimated")?atPosition(lyrics.lines,position+lyricsOffset):"";
+    set({ moments: existing ? moments.filter(m => m !== existing) : [{ track: current, time, line }, ...moments] });
+    persistLocal(get());
+    get().toast(existing ? "Момент удалён" : "Момент сохранён в медиатеке", "success");
+  },
+  removeMoment: (moment) => {
+    set({ moments: get().moments.filter(m => m !== moment) });
+    persistLocal(get());
+    get().toast("Момент удалён", "info", { label: "Отменить", run() {
+      if (get().moments.some(m=>m.track.id===moment.track.id && m.time===moment.time)) return;
+      set({ moments: [moment, ...get().moments] });
+      persistLocal(get());
+    }});
+  },
+  playMoment: ({ track, time }) => {
+    if (get().current?.id !== track.id) get().playTracks([track], 0);
+    else if (!get().playing && !get().buffering) get().togglePlay();
+    get().seek(time);
+  },
+
   toggleLike: async (track) => {
-    if (!get().profile) {
-      get().toast("Войдите в аккаунт, чтобы лайкать треки", "error");
+    const { profile, likedIds, likes } = get();
+    if (pending.has(track.id)) return;
+    const liked = Boolean(likedIds[track.id]);
+    const previousIndex = likes.findIndex(t => t.id === track.id);
+    const next = patchLike(likes, track, !liked);
+    if (!profile) {
+      set({ guestLikes: next, likes: next, likedIds: ids(next) });
+      persistLocal(get());
+      get().toast(liked ? "Лайк убран" : "Сохранено в лайках на этом устройстве", "success");
       return;
     }
-    const liked = Boolean(get().likedIds[track.id]);
-    // оптимистично (в pending — чтобы синхронизация не перебила недошедший запрос)
-    if (liked) {
-      pendingLikeIds.delete(track.id);
-      const likedIds = { ...get().likedIds };
-      delete likedIds[track.id];
-      set({ likedIds, likes: get().likes.filter((t) => t.id !== track.id) });
-    } else {
-      pendingLikeIds.add(track.id);
-      set({ likedIds: { ...get().likedIds, [track.id]: true }, likes: [track, ...get().likes] });
-    }
+    const ticket = account;
+    const requests = pending;
+    requests.add(track.id);
+    duringSync?.add(track.id);
+    set({ likes: next, likedIds: ids(next) });
     try {
       await api().setLike(track.id, !liked);
-      get().toast(liked ? "Лайк убран" : "Добавлено в лайки", "success");
+      if (account === ticket) get().toast(liked ? "Лайк убран" : "Добавлено в лайки SoundCloud", "success");
     } catch (err) {
-      // откат
-      if (liked) set({ likedIds: { ...get().likedIds, [track.id]: true }, likes: [track, ...get().likes] });
-      else {
-        const likedIds = { ...get().likedIds };
-        delete likedIds[track.id];
-        set({ likedIds, likes: get().likes.filter((t) => t.id !== track.id) });
-      }
-      get().toast(`Не удалось ${liked ? "убрать" : "поставить"} лайк: ${(err as Error).message}`, "error");
+      if (account !== ticket) return;
+      const restored = get().likes.filter(t => t.id !== track.id);
+      if (liked) restored.splice(Math.max(0, previousIndex), 0, track);
+      set({ likes: restored, likedIds: ids(restored) });
+      get().toast((err as Error).message, "error");
     } finally {
-      // запрос закрыт: теперь серверная правда приоритетнее локального оптимизма
-      pendingLikeIds.delete(track.id);
+      requests.delete(track.id);
     }
   },
 
-  loadLikes: async () => {
-    if (!get().profile || get().likesLoading) return;
+  loadLikes: async (quiet = false) => {
+    const { profile, likesLoading } = get();
+    if (!profile || likesLoading) return;
+    const stamp = account;
+    const changes = duringSync = new Set(pending);
     set({ likesLoading: true });
     try {
       const page = await api().getLikes();
-      // серверная правда приоритетнее локального кэша: если лайк поставили/убрали
-      // на другом устройстве — после обновления страница показывает актуальное состояние.
-      // Локально-оптимистичные значения остаются только для незавершённых запросов.
-      const pending: Record<number, true> = {};
-      for (const id of pendingLikeIds) pending[id] = true;
-      set({
-        likes: page.collection,
-        likesNext: page.next,
-        likedIds: { ...pending, ...Object.fromEntries(page.collection.map((t) => [t.id, true as const])) },
-      });
+      if (stamp !== account) return;
+      const likes = [
+        ...get().likes.filter(t => changes.has(t.id)),
+        ...page.collection.filter(t => !changes.has(t.id)),
+      ];
+      set({ likes, likesNext: page.next, likedIds: ids(likes) });
     } catch (err) {
-      get().toast(`Не удалось загрузить лайки: ${(err as Error).message}`, "error");
+      if (!quiet && stamp === account) get().toast((err as Error).message, "error");
     } finally {
-      // отметка времени при любом исходе — чтобы не зациклить перезапросы
-      set({ likesLoading: false, likesAt: Date.now() });
+      if (duringSync === changes) duringSync = null;
+      if (stamp === account) set({ likesLoading: false, likesAt: Date.now() });
     }
   },
 
   loadMoreLikes: async () => {
     const { likesNext, likesLoading, profile } = get();
     if (!profile || !likesNext || likesLoading) return;
+    const stamp = account;
+    const changes = duringSync = new Set(pending);
     set({ likesLoading: true });
     try {
       const page = await api().getLikes(likesNext);
-      set({
-        likes: [...get().likes, ...page.collection],
-        likesNext: page.next,
-      });
+      if (stamp !== account) return;
+      const likes = [...new Map([...get().likes, ...page.collection.filter(t => !changes.has(t.id))].map(t => [t.id, t])).values()];
+      set({ likes, likedIds: ids(likes), likesNext: page.next === likesNext ? null : page.next });
     } catch {
-      set({ likesNext: null });
+      if (stamp === account) get().toast("Не удалось загрузить следующие треки. Попробуйте снова", "error");
     } finally {
-      set({ likesLoading: false });
+      if (duringSync === changes) duringSync = null;
+      if (stamp === account) set({ likesLoading: false });
     }
   },
 
-  loadPlaylists: async () => {
-    if (!get().profile || get().playlistsLoading) return;
+  loadPlaylists: async (quiet = false) => {
+    const { profile, playlists } = get();
+    if (!profile || get().playlistsLoading) return;
+    const stamp = account;
     set({ playlistsLoading: true });
     try {
-      set({ playlists: await api().getPlaylists() });
+      const list = await api().getPlaylists();
+      if (stamp === account && playlists === get().playlists) set({ playlists: list });
     } catch (err) {
-      get().toast(`Не удалось загрузить плейлисты: ${(err as Error).message}`, "error");
+      if (!quiet && stamp === account) get().toast((err as Error).message, "error");
     } finally {
-      set({ playlistsLoading: false, playlistsAt: Date.now() });
+      if (stamp === account) set({ playlistsLoading: false, playlistsAt: Date.now() });
     }
   },
 
-  loadHistory: async () => {
-    if (!get().profile || get().historyLoading) return;
+  loadHistory: async (quiet = false) => {
+    const { profile } = get();
+    if (!profile || get().historyLoading) return;
+    const stamp = account;
     set({ historyLoading: true });
     try {
-      set({ history: mergeHistory(get().localHistory, await api().getHistory()) });
+      const data = await api().getHistory();
+      if (stamp === account) set({ history: mergeHistory(get().localHistory, data) });
     } catch (err) {
-      // сервер недоступен — показываем хотя бы локальную историю
-      const local = get().localHistory;
-      if (local.length) set({ history: local.slice(0, 60) });
-      else get().toast(`Не удалось загрузить историю: ${(err as Error).message}`, "error");
+      if (!quiet && stamp === account && !get().history.length) get().toast((err as Error).message, "error");
     } finally {
-      set({ historyLoading: false, historyAt: Date.now() });
+      if (stamp === account) set({ historyLoading: false, historyAt: Date.now() });
     }
   },
 
   syncAccount: async () => {
-    // тихая пересинхронизация: без тостов, с защитой от частых перезапусков
-    if (!get().profile) return;
-    const now = Date.now();
-    const FRESH_MS = 45_000;
-    const jobs: Promise<void>[] = [];
-    if (now - get().likesAt > FRESH_MS && !get().likesLoading) {
-      jobs.push(
-        api()
-          .getLikes()
-          .then((page) => {
-            const pending: Record<number, true> = {};
-            for (const id of pendingLikeIds) pending[id] = true;
-            set({
-              likes: page.collection,
-              likesNext: page.next,
-              likedIds: { ...pending, ...Object.fromEntries(page.collection.map((t) => [t.id, true as const])) },
-              likesAt: Date.now(),
-            });
-          })
-          .catch(() => undefined),
-      );
-    }
-    if (now - get().playlistsAt > FRESH_MS && !get().playlistsLoading) {
-      jobs.push(
-        api()
-          .getPlaylists()
-          .then((list) => set({ playlists: list, playlistsAt: Date.now() }))
-          .catch(() => undefined),
-      );
-    }
-    if (now - get().historyAt > FRESH_MS && !get().historyLoading) {
-      jobs.push(
-        api()
-          .getHistory()
-          .then((server) => set({ history: mergeHistory(get().localHistory, server), historyAt: Date.now() }))
-          .catch(() => undefined),
-      );
-    }
-    await Promise.all(jobs);
+    const st = get();
+    if (!st.profile) return;
+    const stale = Date.now() - 5 * 60_000;
+    await Promise.all([
+      st.likesAt < stale && st.likes.length <= 100 && st.loadLikes(true),
+      st.playlistsAt < stale && st.loadPlaylists(true),
+      st.historyAt < stale && st.loadHistory(true),
+    ]);
   },
 
   // «Войти» везде открывает окно выбора сервиса; сам вход — connectService
   doLogin: async () => {
-    set({ accountsOpen: true, accountsWelcome: false });
+    get().openAccounts();
   },
 
   openAccounts: () => {
@@ -188,6 +219,7 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
   },
 
   closeAccounts: () => {
+    void api().cancelLogin().catch(() => undefined);
     try {
       localStorage.setItem("oc-welcome-done", "1");
     } catch {
@@ -206,17 +238,22 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
 
   connectService: async (id, opts) => {
     try {
+      if (id === "soundcloud") {
+        const profile = await api().login();
+        if (!profile) return false;
+        resetAccount();
+        set({ profile, likes: [], likedIds: {}, likesNext: null, playlists: [], history: get().localHistory,
+          feed: [], feedAt: 0, following: null, likesLoading: false, playlistsLoading: false, historyLoading: false,
+          likesAt: 0, historyAt: 0, playlistsAt: 0 });
+        get().toast(`Вы вошли как ${profile.username}`, "success");
+        void get().loadServices();
+        void get().syncAccount().catch(() => undefined);
+        return true;
+      }
       const list = await api().servicesConnect(id, opts);
       set({ services: list });
       const connected = list.find((x) => x.id === id)?.connected ?? false;
-      if (id === "soundcloud") {
-        const profile = connected ? await api().restoreSession() : null;
-        if (profile) {
-          set({ profile });
-          get().toast(`Вы вошли как ${profile.username}`, "success");
-          void Promise.all([get().loadLikes(), get().loadPlaylists(), get().loadHistory()]).catch(() => undefined);
-        }
-      } else if (connected) {
+      if (connected) {
         get().toast("Аккаунт подключён", "success");
       }
       if (connected) {
@@ -228,6 +265,7 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
       }
       return connected;
     } catch (err) {
+      if (id === "soundcloud") throw err;
       get().toast(`Вход не удался: ${(err as Error).message}`, "error");
       return false;
     }
@@ -245,7 +283,8 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
 
   doLogout: async () => {
     await api().logout();
-    set({ profile: null, likes: [], likedIds: {}, likesNext: null, playlists: [], history: [] });
+    get().useGuestLibrary();
+    void get().loadServices();
     get().toast("Вы вышли из аккаунта");
   },
 
@@ -288,4 +327,5 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
     set({ localPlaylists: list });
     void api().saveLocalPlaylists(list).catch(() => undefined);
   },
-});
+  };
+};

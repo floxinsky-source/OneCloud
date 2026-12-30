@@ -16,20 +16,20 @@ export const PROFILE_INFOS: ProfileInfo[] = [
   {
     key: "classic",
     label: "Classic",
-    hint: "Максимальная красота: все свечения, пульс баса и визуализатор",
+    hint: "Жидкое стекло, полноэкранные сцены и пульсация в такт музыке",
     bullets: ["Все эффекты и свечения", "60 FPS анимации", "Визуализатор и пульс акцента"],
   },
   {
     key: "lite",
     label: "Lite",
-    hint: "Для слабых ПК: без тяжёлого размытия, визуализатор выключен",
+    hint: "Меньше размытия и слоёв. Частота кадров визуализатора ограничена",
     bullets: ["Без backdrop-размытия", "Спокойный фон без пульса", "Минимум анимаций"],
   },
   {
     key: "ultra",
     label: "Ultra-Lite",
-    hint: "Минимальное потребление памяти и CPU, максимум скорости",
-    bullets: ["Никаких фоновых слоёв и свечений", "Визуализатор, пульс и айленд-караоке выключены", "Скромный прогресс-бар без жидких эффектов"],
+    hint: "Статичный фон, без визуализатора и прозрачных эффектов. Текст островка доступен",
+    bullets: ["Никаких фоновых слоёв и свечений", "Визуализатор и пульс выключены", "Скромный прогресс-бар без жидких эффектов"],
   },
 ];
 
@@ -59,8 +59,8 @@ export function profileAllows(profile: PerfProfile, feature: "visualizer" | "acc
     case "classic":
       return true;
     case "lite":
-      return feature === "islandLyric" || feature === "accentPulse";
+      return feature !== "liquidBar";
     case "ultra":
-      return false;
+      return feature === "islandLyric";
   }
 }

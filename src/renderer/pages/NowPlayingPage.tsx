@@ -44,10 +44,10 @@ export function NowPlayingPage() {
   if (!current) return <EmptyNow />;
 
   return (
-    <div className="h-full flex gap-5 p-5 min-h-0">
+    <div className="oc-now">
       <PlayerCard />
-      <div className="flex-1 min-w-0">
-        <LyricsPanel centered />
+      <div className="oc-now-lyrics">
+        <LyricsPanel />
       </div>
     </div>
   );

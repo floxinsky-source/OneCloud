@@ -13,5 +13,5 @@
     "noUnusedLocals": true,
     "types": ["node"]
   },
-  "include": ["src/main", "src/preload", "src/shared", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src/main", "src/preload", "src/shared", "vite.config.mts", "vite.main.config.mts", "vitest.config.ts"]
 }

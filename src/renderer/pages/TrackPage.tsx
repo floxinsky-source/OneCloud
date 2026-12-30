@@ -78,7 +78,7 @@ export function TrackPage() {
         <div className="relative px-8 pt-6 flex items-start gap-6">
           <button
             className="mt-1 p-2 rounded-xl text-white/50 hover:text-white hover:bg-white/[0.09] transition shrink-0"
-            title="Назад"
+            aria-label="Назад"
             onClick={goBack}
           >
             <ChevronLeftIcon size={20} />
@@ -127,7 +127,7 @@ export function TrackPage() {
               <LikeButton track={track} />
               <button
                 className="px-4 py-2.5 rounded-xl text-[13px] font-bold text-white/85 bg-white/[0.08] border border-white/[0.14] hover:bg-white/[0.14] transition flex items-center gap-2"
-                title="Поделиться в Telegram"
+                aria-label="Поделиться в Telegram"
                 onClick={shareTelegram}
               >
                 <ExternalIcon size={14} />
@@ -135,7 +135,7 @@ export function TrackPage() {
               </button>
               <button
                 className="p-2.5 rounded-xl text-white/45 hover:text-white hover:bg-white/[0.09] transition"
-                title="Открыть на SoundCloud"
+                aria-label="Открыть на SoundCloud"
                 onClick={() => track.permalink_url && api().openExternal(track.permalink_url)}
               >
                 <ExternalIcon size={15} />
@@ -154,7 +154,7 @@ export function TrackPage() {
                 key={`${ch.time}-${ch.label}`}
                 className="px-2.5 py-1.5 rounded-xl text-[12px] font-semibold text-white/75 bg-white/[0.06] border border-white/[0.1] hover:bg-[rgba(var(--oc-accent-rgb,225,6,19),0.2)] hover:border-[rgba(var(--oc-accent-rgb,225,6,19),0.5)] hover:text-white transition flex items-center gap-1.5"
                 onClick={() => seekToChapter(ch.time)}
-                title={`Перейти к ${ch.label}`}
+                aria-label={`Перейти к ${ch.label}`}
               >
                 <span className="tabular-nums text-[rgb(var(--oc-accent-rgb,225,6,19))]">{formatMs(ch.time)}</span>
                 <span className="truncate max-w-[220px]">{ch.label}</span>
@@ -186,7 +186,7 @@ export function TrackPage() {
                     <span className="text-[12.5px] font-bold truncate">{c.user.username}</span>
                     <button
                       className="px-1.5 py-0.5 rounded-md text-[10.5px] font-extrabold tabular-nums text-white/70 bg-white/[0.09] hover:bg-[rgba(var(--oc-accent-rgb,225,6,19),0.4)] transition"
-                      title="Перейти к таймкоду"
+                      aria-label="Перейти к таймкоду"
                       onClick={() => seekToComment(c.timestamp)}
                     >
                       {formatMs(c.timestamp)}

@@ -5,6 +5,7 @@ import { AnimatePresence, motion, Reorder } from "framer-motion";
 import { useMemo, useState } from "react";
 import { useApp } from "../store";
 import { formatMs, pluralTracks } from "../lib/format";
+import { PlaylistTabs } from "../components/PlaylistCard";
 import { Cover } from "../components/Cover";
 import { DuplicatesModal } from "../components/DuplicatesModal";
 import { ImportModal } from "../components/ImportPlaylistModal";
@@ -86,19 +87,15 @@ export function LocalPlaylistsPage() {
           </motion.div>
         ) : (
           <motion.div key="list" className="h-full min-h-0 flex flex-col gap-4" initial={{ opacity: 0, x: -24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ type: "spring", stiffness: 300, damping: 30 }}>
-            <div className="flex items-end justify-between gap-4 shrink-0">
-              <div className="flex items-baseline gap-3 min-w-0">
-                <h1 className="text-[22px] font-extrabold tracking-tight">Мои плейлисты</h1>
-                <span className="text-[12.5px] text-white/45 tabular-nums">
-                  {localPlaylists.length} {localPlaylists.length ? pluralPlaylists(localPlaylists.length) : "— хранятся в приложении"}
-                </span>
-              </div>
+            <div className="oc-library-head">
+              <h1>Плейлисты</h1>
+              <PlaylistTabs local/>
               <button
                 className="px-4 py-2 rounded-xl text-[12.5px] font-bold text-white/85 bg-white/[0.06] border border-white/[0.12] hover:bg-[rgba(var(--oc-accent-rgb,225,6,19),0.22)] hover:border-[rgba(var(--oc-accent-rgb,225,6,19),0.45)] transition flex items-center gap-2"
                 onClick={() => setImportOpen(true)}
               >
                 <ImportIcon size={14} />
-                Импорт плейлиста
+                Импорт
               </button>
             </div>
 
@@ -143,7 +140,7 @@ export function LocalPlaylistsPage() {
                     transition={{ type: "spring", stiffness: 300, damping: 26, delay: Math.min(i * 0.04, 0.4) }}
                     className="glass glass-hover p-3 flex items-center gap-3 group"
                   >
-                    <button className="contents" onClick={() => setOpenId(p.id)} title="Открыть плейлист">
+                    <button className="contents" onClick={() => setOpenId(p.id)} aria-label="Открыть плейлист">
                       <Mosaic tracks={p.tracks} />
                     </button>
                     <div className="min-w-0 flex-1 cursor-pointer" onClick={() => setOpenId(p.id)}>
@@ -181,21 +178,21 @@ export function LocalPlaylistsPage() {
                     </div>
                     <button
                       className="p-2 rounded-lg text-white/40 hover:text-white hover:bg-white/[0.08] transition shrink-0"
-                      title="Переименовать"
+                      aria-label="Переименовать"
                       onClick={() => setEditingId(p.id)}
                     >
                       <EditIcon size={15} />
                     </button>
                     <button
                       className="p-2 rounded-lg text-white/40 hover:text-white hover:bg-white/[0.08] transition shrink-0"
-                      title="Экспорт в файл"
+                      aria-label="Экспорт в файл"
                       onClick={() => exportPl(p)}
                     >
                       <ExternalIcon size={15} />
                     </button>
                     <button
                       className="p-2 rounded-lg text-white/40 hover:text-[rgb(var(--oc-accent-rgb,225,6,19))] hover:bg-[rgba(var(--oc-accent-rgb,225,6,19),0.1)] transition shrink-0"
-                      title="Удалить плейлист"
+                      aria-label="Удалить плейлист"
                       onClick={() => {
                         lpDelete(p.id);
                         toast(`Плейлист «${p.title}» удалён`);
@@ -225,11 +222,6 @@ export function LocalPlaylistsPage() {
   );
 }
 
-function pluralPlaylists(count: number): string {
-  if (count % 10 === 1 && count % 100 !== 11) return "плейлист";
-  if (count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14)) return "плейлиста";
-  return "плейлистов";
-}
 
 // ---------- страница одного локального плейлиста ----------
 
@@ -276,7 +268,7 @@ function LocalDetail({
     <>
       {/* шапка */}
       <div className="flex items-center gap-4 shrink-0">
-        <button className="p-2 rounded-xl text-white/60 hover:text-white hover:bg-white/[0.08] transition" onClick={onBack} title="Назад">
+        <button className="p-2 rounded-xl text-white/60 hover:text-white hover:bg-white/[0.08] transition" onClick={onBack} aria-label="Назад">
           <ChevronLeftIcon size={17} />
         </button>
         <Mosaic tracks={playlist.tracks} />
@@ -296,7 +288,7 @@ function LocalDetail({
           <ImportIcon size={14} />
           Импорт
         </button>
-        <button className="px-3 py-2 rounded-xl text-[12.5px] font-bold text-white/70 bg-white/[0.06] border border-white/[0.12] hover:bg-white/[0.12] transition" onClick={onExport} title="Экспорт JSON">
+        <button className="px-3 py-2 rounded-xl text-[12.5px] font-bold text-white/70 bg-white/[0.06] border border-white/[0.12] hover:bg-white/[0.12] transition" onClick={onExport} aria-label="Экспорт JSON">
           Экспорт
         </button>
         <button
@@ -320,7 +312,7 @@ function LocalDetail({
           className="px-3 py-2 rounded-xl text-[12.5px] font-bold text-white/60 hover:text-white bg-white/[0.05] border border-white/[0.1] hover:bg-white/[0.1] transition disabled:opacity-45"
           disabled={!playlist.tracks.length}
           onClick={() => setDupOpen(true)}
-          title="Найти и убрать повторяющиеся треки"
+          aria-label="Найти и убрать повторяющиеся треки"
         >
           Дубликаты
         </button>
@@ -392,7 +384,7 @@ function LocalDetail({
                 <span className="text-[11px] text-white/40 tabular-nums shrink-0">{formatMs(t.duration)}</span>
                 <button
                   className="p-1.5 rounded-lg text-white/35 hover:text-[rgb(var(--oc-accent-rgb,225,6,19))] hover:bg-[rgba(var(--oc-accent-rgb,225,6,19),0.1)] transition shrink-0"
-                  title="Убрать из плейлиста"
+                  aria-label="Убрать из плейлиста"
                   onClick={(e) => {
                     e.stopPropagation();
                     lpSetTracks(playlist.id, playlist.tracks.filter((x) => x.id !== t.id));

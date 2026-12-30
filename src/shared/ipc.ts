@@ -51,8 +51,12 @@ export const IPC = {
   lyricsGeniusSave: "lyrics:geniusSave",
   /** поиск песни по строчке из текста (LRCLIB) */
   lyricsByLine: "lyrics:byLine",
-  /** вход по вставленному токену/куке */
-  authToken: "auth:token",
+  /** состояние настройки OAuth для входа в браузере */
+  authStatus: "auth:status",
+  webAccount: "auth:web",
+  authCancel: "auth:cancel",
+  sessionExpired:"auth:expired",
+  authCached: "auth:cached",
   /** объём оперативной памяти машины (онбординг, рекомендация профиля) */
   sysMem: "sys:mem",
   lpLoad: "lp:load",
@@ -98,9 +102,14 @@ export const IPC = {
   telegramSend: "telegram:send",
   telegramGet: "telegram:get",
   telegramSave: "telegram:save",
+  collectionLoad: "collection:load",
+  collectionSave: "collection:save",
   settingsLoad: "settings:load",
   settingsSave: "settings:save",
+  settingsFlush: "settings:flush",
+  positionSave: "settings:position",
   winMinimize: "window:minimize",
+  winFullscreen:"window:fullscreen",
   winToggleMax: "window:toggleMax",
   winClose: "window:close",
   winIsMaximized: "window:isMaximized",
@@ -120,7 +129,7 @@ export type MainToRendererEvents = {
   [IPC.winMaximizedChanged]: (maximized: boolean) => void;
   [IPC.winShown]: () => void;
   /** команда с медиа-клавиш / трея / глобальных хоткеев: toggle | next | prev | like */
-  [IPC.media]: (cmd: "toggle" | "next" | "prev" | "like") => void;
+  [IPC.media]: (cmd: "toggle" | "next" | "prev" | "like" | "islandLyrics" | `seek:${number}`) => void;
   /** статус автообновления (electron-updater) */
   [IPC.updateState]: (state: UpdateState) => void;
 };
@@ -169,8 +178,11 @@ export interface OneCloudApi {
   geniusSave(token?: string): Promise<{ configured: boolean; tokenMasked: string | null }>;
   /** поиск песни по строчке из текста (LRCLIB, минимум 2 слова) */
   findLyricsByLine(line: string): Promise<LineSearchResult[]>;
-  /** вход по вставленному oauth_token / строке Cookie; возвращает профиль или бросает ошибку */
-  loginWithToken(input: string): Promise<Profile>;
+  soundcloudStatus(): Promise<{configured:boolean}>;
+  openWebAccount(mode:"soundcloud"|"spotify"|"sc-browser"|"sp-browser"):Promise<void>;
+  cancelLogin(): Promise<void>;
+  onSessionExpired(cb:()=>void):()=>void;
+  cachedProfile(): Promise<Profile | null>;
   /** общий объём оперативной памяти, байт (0 — неизвестно) */
   sysMem(): Promise<number>;
   // локальные плейлисты
@@ -223,9 +235,14 @@ export interface OneCloudApi {
   /** конфиг бота (chat_id замаскирован) */
   telegramGet(): Promise<{ botTokenMasked: string; chatId: string }>;
   telegramSave(config: { botToken?: string; chatId?: string }): Promise<{ botTokenMasked: string; chatId: string }>;
+  loadCollection(): Promise<import("./types").Collection>;
+  saveCollection(collection: import("./types").Collection): Promise<void>;
   loadSettings(): Promise<Settings | null>;
   saveSettings(settings: Settings): Promise<void>;
+  flushSettings(settings: Settings): boolean;
+  savePosition(id:number,seconds:number):void;
   minimize(): void;
+  setWindowFullscreen(on:boolean):void;
   toggleMaximize(): void;
   close(): void;
   isMaximized(): Promise<boolean>;
@@ -234,7 +251,7 @@ export interface OneCloudApi {
   islandState(state: unknown): void;
   /** состояние плеера для Discord Rich Presence (троттлинг в main) */
   discordState(state: unknown): void;
-  onMedia(cb: (cmd: "toggle" | "next" | "prev" | "like") => void): () => void;
+  onMedia(cb: (cmd: "toggle" | "next" | "prev" | "like" | "islandLyrics" | `seek:${number}`) => void): () => void;
   splashStatus(text: string): void;
   splashDone(): void;
   openExternal(url: string): void;

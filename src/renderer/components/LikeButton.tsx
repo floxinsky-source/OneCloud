@@ -15,10 +15,11 @@ interface LikeButtonProps {
 export function LikeButton({ track, size = 20 }: LikeButtonProps) {
   const liked = useApp((s) => Boolean(s.likedIds[track.id]));
   const toggleLike = useApp((s) => s.toggleLike);
+  const reduced = useApp(s=>s.ui.reduceMotion || s.ui.profile !== "classic");
   const [burstKey, setBurstKey] = useState(0);
 
   const particles = useMemo(
-    () =>
+    () => !burstKey ? [] :
       Array.from({ length: 12 }, (_, i) => ({
         angle: (i / 12) * Math.PI * 2 + Math.random() * 0.4,
         dist: 16 + Math.random() * 18,
@@ -31,11 +32,12 @@ export function LikeButton({ track, size = 20 }: LikeButtonProps) {
   return (
     <motion.button
       className="relative no-drag"
-      title={liked ? "Убрать лайк" : "Лайк"}
+      aria-pressed={liked}
+      aria-label={liked ? "Убрать лайк" : "Лайк"}
       whileTap={{ scale: 0.82 }}
       onClick={(e) => {
         e.stopPropagation();
-        if (!liked) setBurstKey((k) => k + 1);
+        if (!liked && !reduced) setBurstKey((k) => k + 1);
         void toggleLike(track);
       }}
     >
@@ -49,7 +51,7 @@ export function LikeButton({ track, size = 20 }: LikeButtonProps) {
       >
         <HeartIcon size={size} filled={liked} />
       </motion.span>
-      {liked && (
+      {liked && burstKey > 0 && (
         <AnimatePresence>
           <motion.span key={burstKey} className="pointer-events-none absolute left-1/2 top-1/2">
             {particles.map((p, i) => (
@@ -65,6 +67,7 @@ export function LikeButton({ track, size = 20 }: LikeButtonProps) {
                   scale: 0.4,
                 }}
                 transition={{ duration: 0.6, delay: p.delay, ease: "easeOut" }}
+                onAnimationComplete={i===particles.length-1 ? ()=>setBurstKey(0) : undefined}
               />
             ))}
           </motion.span>

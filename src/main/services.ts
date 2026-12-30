@@ -5,7 +5,7 @@
 //    Client ID (бесплатно создаётся на developer.spotify.com).
 //  • Яндекс Музыка — OAuth в окне входа Яндекса (токен приходит во фрагменте URL).
 //  • YouTube / YouTube Music — публичные плейлисты по ссылке (см. import.ts), вход не нужен.
-import { BrowserWindow } from "electron";
+import { BrowserWindow, shell } from "electron";
 import crypto from "node:crypto";
 import http from "node:http";
 import { clearSecret, readSecret, writeSecret } from "./secrets";
@@ -45,9 +45,10 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 export function servicesStatus(): ServiceStatus[] {
   const m = readMeta();
   const sc = readProfile();
+  const spotifyId=m.spotifyClientId||process.env.SPOTIFY_CLIENT_ID?.trim()||"";
   return [
     { id: "soundcloud", connected: Boolean(sc), user: sc?.username },
-    { id: "spotify", connected: Boolean(m.spotifyUser), user: m.spotifyUser, clientId: m.spotifyClientId },
+    { id: "spotify", connected: Boolean(m.spotifyUser), user: m.spotifyUser, clientId: spotifyId },
     { id: "yandex", connected: Boolean(m.yandexUser), user: m.yandexUser },
     { id: "youtube", connected: false },
   ];
@@ -58,8 +59,8 @@ export async function connectService(
   opts: { clientId?: string } | undefined,
   parent?: BrowserWindow,
 ): Promise<ServiceStatus[]> {
-  if (id === "soundcloud") await auth.login(parent);
-  else if (id === "spotify") await connectSpotify(opts?.clientId ?? readMeta().spotifyClientId ?? "", parent);
+  if (id === "soundcloud") await auth.login();
+  else if (id === "spotify") await connectSpotify(opts?.clientId || readMeta().spotifyClientId || process.env.SPOTIFY_CLIENT_ID || "", parent);
   else if (id === "yandex") await connectYandex(parent);
   else throw new Error("YouTube подключается ссылкой на плейлист — вход не нужен");
   return servicesStatus();
@@ -153,11 +154,10 @@ export async function connectSpotify(clientIdRaw: string, parent?: BrowserWindow
     }).toString();
 
   const code = await new Promise<string>((resolve, reject) => {
-    let win: BrowserWindow | null = null;
     let settled = false;
     const server = http.createServer((req, res) => {
       const u = new URL(req.url ?? "/", SPOTIFY_REDIRECT);
-      if (u.pathname !== "/callback") {
+      if (req.method!=="GET" || u.pathname !== "/callback" || u.searchParams.get("state") !== state) {
         res.writeHead(404).end();
         return;
       }
@@ -177,23 +177,13 @@ export async function connectSpotify(clientIdRaw: string, parent?: BrowserWindow
       settled = true;
       clearTimeout(timer);
       server.close();
-      if (win && !win.isDestroyed()) win.destroy();
+      if(parent && !parent.isDestroyed()){parent.show();parent.focus();}
       if (err) reject(err);
       else resolve(value ?? "");
     }
     server.on("error", () => finish(new Error(`Порт ${SP_PORT} занят — закройте программу, которая его использует`)));
     server.listen(SP_PORT, "127.0.0.1", () => {
-      win = new BrowserWindow({
-        width: 480,
-        height: 760,
-        title: "Вход в Spotify",
-        backgroundColor: "#050505",
-        autoHideMenuBar: true,
-        parent,
-        webPreferences: { partition: "persist:spotify", contextIsolation: true, nodeIntegration: false },
-      });
-      win.on("closed", () => finish(new Error("Вход отменён")));
-      void win.loadURL(authUrl);
+      void shell.openExternal(authUrl).catch(()=>finish(new Error("Не удалось открыть браузер")));
     });
   });
 

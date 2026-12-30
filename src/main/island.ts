@@ -8,7 +8,7 @@ import { islandHtml } from "./islandHtml";
 
 let win: BrowserWindow | null = null;
 let ready = false;
-let hiddenAt = 0;
+let disposeTimer: ReturnType<typeof setTimeout> | undefined;
 let state: unknown = null;
 let dot = false;
 let track = false;
@@ -20,7 +20,7 @@ function place(): void {
   win?.setBounds(
     dot
       ? { x: a.x + 6, y: a.y + 6, width: 28, height: 28 }
-      : { x: a.x + Math.round((a.width - 470) / 2), y: a.y + 4, width: 470, height: 190 },
+      : { x: a.x + Math.round((a.width - 470) / 2), y: a.y + 4, width: 470, height: 224 },
   );
 }
 
@@ -29,20 +29,19 @@ function sync(): void {
   const away = !main || !main.isVisible() || main.isMinimized() || !main.isFocused();
   // фокус на самом айленде не должен его прятать
   if (track && !muted && (away || win?.isFocused())) {
-    hiddenAt = 0;
+    if (disposeTimer) { clearTimeout(disposeTimer); disposeTimer = undefined; }
     if (!win) build();
     else if (ready && !win.isVisible()) {
+      win.webContents.send("island:state", state);
       win.showInactive();
       win.webContents.send("island:show");
     }
   } else if (win) {
-    win.hide();
-    hiddenAt ||= Date.now();
-    // минуту не нужен — закрываем процесс и отдаём память
-    if (Date.now() - hiddenAt > 60_000) {
-      win.destroy();
-      win = null;
-    }
+    if (win.isVisible()) win.hide();
+    if (!disposeTimer) disposeTimer = setTimeout(() => {
+      disposeTimer = undefined;
+      if (win && !win.isVisible()) win.destroy();
+    }, 60000);
   }
 }
 
@@ -53,13 +52,14 @@ function build(): void {
     skipTaskbar: true, focusable: false, hasShadow: false, fullscreenable: false,
     webPreferences: { preload: path.join(__dirname, "../preload/island.js"), sandbox: true, spellcheck: false },
   });
+  win.once("closed", () => { win = null; ready = false; });
   win.setAlwaysOnTop(true, "screen-saver");
   place();
   win.setIgnoreMouseEvents(!dot, { forward: true });
   win.webContents.on("did-finish-load", () => {
     ready = true;
     win?.webContents.send("island:mode", dot);
-    win?.webContents.send("island:state", state);
+    sync();
   });
   void win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(islandHtml));
 }
@@ -70,8 +70,8 @@ export function createIsland(): void {
   ipcMain.on("island:state", (_e, s) => {
     track = Boolean(s);
     state = s;
-    if (s) win?.webContents.send("island:state", s);
-    sync();
+    if (s && ready && win?.isVisible()) win.webContents.send("island:state", s);
+    if (!s || !win || !win.isVisible()) sync();
   });
   ipcMain.on("island:hover", (_e, on: boolean) => win?.setIgnoreMouseEvents(!on && !dot, { forward: true }));
   ipcMain.on("island:cmd", (_e, cmd: string) => getMainWindow()?.webContents.send(IPC.media, cmd));
@@ -83,10 +83,15 @@ export function createIsland(): void {
     win?.setIgnoreMouseEvents(!on, { forward: true });
     win?.webContents.send("island:mode", on);
   });
-  setInterval(sync, 400);
+  const main = getMainWindow();
+  const check = () => { setImmediate(sync); };
+  main?.on("show", check).on("hide", check).on("blur", check).on("focus", check)
+    .on("minimize", check).on("restore", check);
+  screen.on("display-metrics-changed", place);
   // иначе скрытое окно айленда не даст сработать window-all-closed
   getMainWindow()?.on("closed", () => {
     track = false;
+    clearTimeout(disposeTimer);
     win?.destroy();
     win = null;
   });

@@ -2,12 +2,13 @@
 // список треков с номерами и эквалайзером у играющего.
 // Строки — memo с дешевой анимацией появления (только fade): в плейлистах бывают
 // сотни треков, spring-анимации на каждую строку заметно тормозили первый рендер.
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback } from "react";
 import { motion } from "framer-motion";
 import { useApp } from "../store";
 import { formatMs, pluralTracks } from "../lib/format";
 import { Cover } from "../components/Cover";
-import { DuplicatesModal } from "../components/DuplicatesModal";
+import { SavePlaylistButton } from "../components/PlaylistCard";
+import { CirclePlus, LoaderCircle, RefreshCw } from "lucide-react";
 import { Equalizer } from "../components/Equalizer";
 import { LikeButton } from "../components/LikeButton";
 import { CloseIcon, MusicNoteIcon, PauseIcon, PlayIcon, ShuffleIcon } from "../components/Icons";
@@ -24,21 +25,21 @@ interface TrackRowProps {
 }
 
 const TrackRow = memo(function TrackRow({ track, position, listIndex, tracks, canRemove, onRemove }: TrackRowProps) {
-  const queue = useApp((s) => s.queue);
-  const index = useApp((s) => s.index);
-  const playing = useApp((s) => s.playing);
-  const playNow = useApp((s) => s.playNow);
-  const isCurrent = queue[index]?.id === track.id;
+  const isCurrent=useApp(s=>s.current?.id===track.id);
+  const playing=useApp(s=>isCurrent && s.playing);
+  const activate = () => isCurrent ? useApp.getState().togglePlay() : useApp.getState().playTracks(tracks, position);
 
   return (
-    <motion.button
-      initial={{ opacity: 0 }}
+    <motion.div role="button" tabIndex={0} aria-label={track.title}
+      onKeyDown={e=>{if (e.target===e.currentTarget && (e.key==="Enter" || e.key===" ")) {e.preventDefault();activate();}}}
+      style={{contentVisibility:"auto",containIntrinsicSize:"auto 66px"}}
+      initial={listIndex < 16 ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.22, delay: Math.min(listIndex * 0.012, 0.2) }}
       className={`group w-full text-left flex items-center gap-3.5 px-3 py-2.5 rounded-2xl transition-colors ${
         isCurrent ? "bg-[rgba(var(--oc-accent-rgb,225,6,19),0.12)] border border-[rgba(var(--oc-accent-rgb,225,6,19),0.35)]" : "border border-transparent hover:bg-white/[0.05]"
       }`}
-      onClick={() => (isCurrent ? useApp.getState().setPage("now") : playNow(tracks, position))}
+      onClick={activate}
       onContextMenu={(e) => {
         e.preventDefault();
         useApp.getState().openMenu(e.clientX, e.clientY, track, tracks);
@@ -61,6 +62,7 @@ const TrackRow = memo(function TrackRow({ track, position, listIndex, tracks, ca
         <span className="block text-[12px] text-white/50 truncate">{track.user?.username ?? "—"}</span>
       </span>
 
+      <button className="oc-icon" aria-label="Добавить в плейлист" onClick={e=>{e.stopPropagation();useApp.getState().openPicker(track)}}><CirclePlus size={17}/></button>
       <span className="shrink-0 opacity-80 group-hover:opacity-100">
         <LikeButton track={track} size={16} />
       </span>
@@ -68,7 +70,7 @@ const TrackRow = memo(function TrackRow({ track, position, listIndex, tracks, ca
       {canRemove && onRemove && (
         <button
           className="p-1.5 rounded-lg text-white/35 hover:text-[rgb(var(--oc-accent-rgb,225,6,19))] hover:bg-[rgba(var(--oc-accent-rgb,225,6,19),0.12)] transition opacity-0 group-hover:opacity-100 shrink-0"
-          title="Убрать из плейлиста"
+          aria-label="Убрать из плейлиста"
           onClick={(e) => {
             e.stopPropagation();
             onRemove(track);
@@ -87,18 +89,19 @@ const TrackRow = memo(function TrackRow({ track, position, listIndex, tracks, ca
           <PlayIcon size={16} className="text-white/45 group-hover:text-white" />
         )}
       </span>
-    </motion.button>
+    </motion.div>
   );
 });
 
 export function PlaylistPage() {
   const playlist = useApp((s) => s.openPlaylist);
+  const loading=useApp(s=>s.playlistLoading);
+  const error=useApp(s=>s.playlistError);
   const playTracks = useApp((s) => s.playTracks);
   const toggleShuffle = useApp((s) => s.toggleShuffle);
   const shuffle = useApp((s) => s.shuffle);
   const profile = useApp((s) => s.profile);
   const removeTrackFromPlaylist = useApp((s) => s.removeTrackFromPlaylist);
-  const [dupOpen, setDupOpen] = useState(false);
 
   // хук обязан стоять до раннего return, иначе React #300
   const handleRemove = useCallback(
@@ -146,7 +149,7 @@ export function PlaylistPage() {
           transition={{ type: "spring", stiffness: 280, damping: 26 }}
           className="w-[150px] h-[150px] rounded-2xl overflow-hidden glass shrink-0"
         >
-          <Cover url={playlist.artwork_url} id={playlist.id} className="w-full h-full" size="t200x200" />
+          <Cover url={playlist.artwork_url || tracks[0]?.artwork_url} id={playlist.id} className="w-full h-full" size="t200x200" />
         </motion.div>
 
         <div className="min-w-0 flex-1 pb-1">
@@ -181,25 +184,20 @@ export function PlaylistPage() {
             >
               <ShuffleIcon size={15} /> Перемешать
             </motion.button>
-            <button
-              className="px-4 py-2.5 rounded-xl text-[12.5px] font-bold text-white/60 hover:text-white bg-white/[0.05] border border-white/[0.1] hover:bg-white/[0.1] transition disabled:opacity-40"
-              disabled={!tracks.length}
-              onClick={() => setDupOpen(true)}
-              title="Найти и убрать повторяющиеся треки"
-            >
-              Дубликаты
-            </button>
+            <SavePlaylistButton playlist={playlist} label/>
           </div>
         </div>
       </div>
 
       {/* треки */}
       <div className="flex-1 min-h-0 overflow-y-auto pr-1 pb-2">
-        {tracks.length === 0 ? (
-          <p className="text-[13px] text-white/45 py-8 text-center">
-            Список треков ещё загружается или плейлист пуст.
-          </p>
-        ) : (
+        {loading ? <div role="status" className="py-5 flex items-center justify-center gap-2 text-sm text-white/65"><LoaderCircle className="animate-spin" size={16}/>Загружаем треки…</div>
+          : error ? <div role="alert" className="py-5 flex gap-3 items-center justify-center text-sm text-white/70">
+            {error}<button className="oc-secondary" onClick={()=>void useApp.getState().openPlaylistPage(playlist)}><RefreshCw size={15}/>Повторить</button>
+          </div>
+          : tracks.length===0 ? <p className="py-8 text-center text-sm text-white/55">{playlist.track_count?"Нет доступных треков":"Здесь пока нет треков"}</p>
+          : tracks.length<playlist.track_count && <p className="py-2 text-sm text-white/55">Доступно {tracks.length} из {playlist.track_count}</p>}
+        {tracks.length>0 && (
           <div className="flex flex-col gap-1">
             {tracks.map((t: ScTrack, i) => (
               <TrackRow
@@ -216,15 +214,7 @@ export function PlaylistPage() {
         )}
       </div>
 
-      {dupOpen && playlist && (
-        <DuplicatesModal
-          tracks={tracks}
-          onClose={() => setDupOpen(false)}
-          onApply={(next) => {
-            useApp.setState({ openPlaylist: { ...playlist, tracks: next, track_count: next.length } });
-          }}
-        />
-      )}
+
     </div>
   );
 }

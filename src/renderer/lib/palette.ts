@@ -2,7 +2,7 @@
 // с гарантией контраста 4.5:1 для текста на акценте. Серые/пустые обложки получают
 // фирменный кроваво-красный #E10613. Кэш по url обложки в localStorage.
 // Чистая математика цвета — в lib/paletteColor.ts (покрыта vitest-тестами).
-import { Vibrant } from "node-vibrant/browser";
+
 import { bigArtwork } from "./format";
 import { DEFAULT_PALETTE, paletteFromHexes } from "./paletteColor";
 import type { TrackPalette } from "../../shared/types";
@@ -44,7 +44,7 @@ export async function paletteFor(url: string | null | undefined): Promise<TrackP
     img.crossOrigin = "anonymous";
     img.src = target;
     await img.decode();
-    const pal = await Vibrant.from(img).getPalette();
+    const pal = await (await import("node-vibrant/browser")).Vibrant.from(img).getPalette();
     const pick = (k: keyof typeof pal): string | null => (pal[k]?.hex ? (pal[k]!.hex as string) : null);
     const main = pick("Vibrant") ?? pick("LightVibrant") ?? pick("DarkVibrant") ?? pick("Muted");
     const second = pick("DarkVibrant") ?? pick("LightVibrant") ?? pick("LightMuted");

@@ -264,7 +264,7 @@ export function ImportModal({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[75] flex items-center justify-center p-6"
+          role="dialog" aria-modal="true" aria-label="Импорт плейлистов" data-local-dialog="" className="fixed inset-0 z-[75] flex items-center justify-center p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -293,7 +293,7 @@ export function ImportModal({
                   </div>
                 </div>
               </div>
-              <button className="p-2 rounded-xl text-white/55 hover:text-white hover:bg-white/[0.09] transition" onClick={close} title="Закрыть">
+              <button className="p-2 rounded-xl text-white/55 hover:text-white hover:bg-white/[0.09] transition" onClick={close} aria-label="Закрыть">
                 <CloseIcon size={16} />
               </button>
             </div>
@@ -527,7 +527,7 @@ export function ImportModal({
                         className="px-4 py-2 rounded-xl text-[12px] font-bold text-white/85 bg-white/[0.06] border border-white/[0.12] hover:bg-[rgba(var(--oc-accent-rgb,225,6,19),0.22)] hover:border-[rgba(var(--oc-accent-rgb,225,6,19),0.45)] transition flex items-center gap-2 disabled:opacity-50"
                         onClick={() => void likeFound()}
                         disabled={liking || !foundCount}
-                        title="Поставить лайк всем найденным трекам (с лимитом скорости)"
+                        aria-label="Поставить лайк всем найденным трекам (с лимитом скорости)"
                       >
                         {liking ? <Spinner size={13} /> : <CheckIcon size={13} />}
                         {liking ? "Стоп" : "Лайкнуть найденные"}
