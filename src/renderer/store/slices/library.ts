@@ -31,7 +31,95 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
     pending = new Set();
     duringSync = null;
   }
+  let choice=0;
+  const sourceKey="oc-library-profile-v1";
+  let hidden = new Set<number>();
+  const combined=(remote:ScTrack[],local=get().guestLikes)=>{
+    const index=new Map(local.map(t=>[t.id,t]));
+    for(const t of remote)if(!hidden.has(t.id) && !index.has(t.id))index.set(t.id,t);
+    return [...index.values()];
+  };
+  function remember(){
+    try{
+      const source=get().librarySource;
+      if(source)localStorage.setItem(sourceKey,JSON.stringify({source,hidden:[...hidden]}));
+      else localStorage.removeItem(sourceKey);
+    }catch{ /* storage unavailable */ }
+  }
+  async function readLikes(more:boolean){
+    const {librarySource:source,likesNext,likesLoading}=get();
+    if(!source || likesLoading || (more&&!likesNext))return;
+    const ticket=account;
+    set({likesLoading:true,likesError:""});
+    try{
+      const page=await api().publicLikes(source.id,more?likesNext:null);
+      if(ticket!==account)return;
+      const sourceLikes=more?[...get().sourceLikes,...page.collection]:page.collection;
+      const likes=combined(sourceLikes);
+      set({sourceLikes,likes,likedIds:ids(likes),likesNext:page.next});
+    }catch{
+      if(ticket===account)set({likesError:"Не удалось загрузить лайки SoundCloud. Попробуйте ещё раз."});
+    }finally{
+      if(ticket===account)set({likesLoading:false,likesAt:Date.now()});
+    }
+  }
+  async function readLists(){
+    const source=get().librarySource;
+    if(!source || get().playlistsLoading)return;
+    const ticket=account;
+    set({playlistsLoading:true,listsError:""});
+    try{
+      const result=await api().publicPlaylists(source.id);
+      if(ticket!==account)return;
+      set({playlists:result.own,sourceFavorites:result.liked,
+        listsError:result.incomplete?"Часть плейлистов недоступна. Обновите список позже.":""});
+    }catch{
+      if(ticket===account)set({listsError:"Не удалось загрузить плейлисты SoundCloud. Проверьте соединение."});
+    }finally{
+      if(ticket===account)set({playlistsLoading:false,playlistsAt:Date.now()});
+    }
+  }
+  function activate(source:NonNullable<AppStore["librarySource"]>,ignore:number[]){
+    resetAccount();
+    hidden=new Set(ignore);
+    const likes=get().guestLikes;
+    set({librarySource:source,sourceLikes:[],sourceFavorites:[],sourcePending:false,listsError:"",likesError:"",
+      likes,likedIds:ids(likes),likesNext:null,playlists:[],likesLoading:false,playlistsLoading:false,likesAt:0,playlistsAt:0});
+    remember();
+    void readLists();
+    void readLikes(false);
+  }
   return {
+  librarySource:null,sourceLikes:[],sourceFavorites:[],sourcePending:false,listsError:"",likesError:"",
+  attachLibrary:async address=>{
+    if(get().profile)return false;
+    const ticket=++choice;
+    set({sourcePending:true});
+    try{
+      const source=await api().libraryProfile(address);
+      if(ticket!==choice || get().profile)return false;
+      activate(source,get().librarySource?.id===source.id?[...hidden]:[]);
+      return true;
+    }catch(e){
+      if(ticket===choice)throw e;
+      return false;
+    }finally{
+      if(ticket===choice)set({sourcePending:false});
+    }
+  },
+  restoreLibrary:()=>{
+    if(get().profile || get().librarySource)return;
+    try{
+      const saved=JSON.parse(localStorage.getItem(sourceKey)||"null");
+      if(Number.isSafeInteger(saved?.source?.id) && saved.source.id>0 && typeof saved.source.username==="string")
+        activate(saved.source,Array.isArray(saved.hidden)?saved.hidden:[]);
+    }catch{ /* empty on first start */ }
+  },
+  detachLibrary:()=>{
+    if(get().profile)return;
+    get().useGuestLibrary();
+    remember();
+  },
   profile: null,
   services: [],
   accountsOpen: false,
@@ -57,6 +145,9 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
   moments: [],
   useGuestLibrary: () => {
     resetAccount();
+    choice++;
+    hidden.clear();
+    set({librarySource:null,sourceLikes:[],sourceFavorites:[],sourcePending:false,listsError:"",likesError:""});
     const likes = get().guestLikes;
     set({ profile: null, likes, likedIds: ids(likes), likesNext: null, playlists: [], history: get().localHistory,
       likesLoading: false, playlistsLoading: false, historyLoading: false, likesAt: 0, historyAt: 0, playlistsAt: 0,
@@ -102,9 +193,16 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
     const previousIndex = likes.findIndex(t => t.id === track.id);
     const next = patchLike(likes, track, !liked);
     if (!profile) {
-      set({ guestLikes: next, likes: next, likedIds: ids(next) });
+      const guestLikes=patchLike(get().guestLikes,track,!liked);
+      if(get().librarySource){
+        if(liked)hidden.add(track.id);
+        else hidden.delete(track.id);
+        remember();
+      }
+      const merged=combined(get().sourceLikes,guestLikes);
+      set({ guestLikes, likes: merged, likedIds: ids(merged) });
       persistLocal(get());
-      get().toast(liked ? "Лайк убран" : "Сохранено в лайках на этом устройстве", "success");
+      get().toast(liked ? "Убрано из лайков на этом устройстве" : "Сохранено в лайках на этом устройстве", "success");
       return;
     }
     const ticket = account;
@@ -127,6 +225,7 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
   },
 
   loadLikes: async (quiet = false) => {
+    if(get().librarySource)return readLikes(false);
     const { profile, likesLoading } = get();
     if (!profile || likesLoading) return;
     const stamp = account;
@@ -149,6 +248,7 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
   },
 
   loadMoreLikes: async () => {
+    if(get().librarySource)return readLikes(true);
     const { likesNext, likesLoading, profile } = get();
     if (!profile || !likesNext || likesLoading) return;
     const stamp = account;
@@ -168,6 +268,7 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
   },
 
   loadPlaylists: async (quiet = false) => {
+    if(get().librarySource)return readLists();
     const { profile, playlists } = get();
     if (!profile || get().playlistsLoading) return;
     const stamp = account;
@@ -242,9 +343,13 @@ export const librarySlice: StateCreator<AppStore, [], [], LibrarySlice> = (set, 
         const profile = await api().login();
         if (!profile) return false;
         resetAccount();
-        set({ profile, likes: [], likedIds: {}, likesNext: null, playlists: [], history: get().localHistory,
+        choice++;
+        hidden.clear();
+        set({librarySource:null,sourceLikes:[],sourceFavorites:[],sourcePending:false,listsError:"",likesError:"",
+          profile, likes: [], likedIds: {}, likesNext: null, playlists: [], history: get().localHistory,
           feed: [], feedAt: 0, following: null, likesLoading: false, playlistsLoading: false, historyLoading: false,
           likesAt: 0, historyAt: 0, playlistsAt: 0 });
+        remember();
         get().toast(`Вы вошли как ${profile.username}`, "success");
         void get().loadServices();
         void get().syncAccount().catch(() => undefined);

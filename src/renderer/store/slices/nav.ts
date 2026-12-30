@@ -98,7 +98,7 @@ export const navSlice: StateCreator<AppStore, [], [], NavSlice> = (set, get) => 
     revisit(next);
   },
 
-  openPlaylistPage: async (playlist) => {
+  openPlaylistPage: async (playlist, resolved=false) => {
     const st = get();
     const already = st.page === "playlist" && st.openPlaylist?.id === playlist.id;
     if (!already) {
@@ -113,6 +113,10 @@ export const navSlice: StateCreator<AppStore, [], [], NavSlice> = (set, get) => 
     }
     // в поиске/библиотеке треки бывают обрезаны — дотягиваем полный плейлист
     const request=++playlistRequest;
+    if(resolved && playlist.tracks?.length===playlist.track_count){
+      set({openPlaylist:playlist,playlistLoading:false,playlistError:null});
+      return;
+    }
     const snapshot=get().openPlaylist;
     set({playlistLoading:true,playlistError:null});
     try{

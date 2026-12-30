@@ -105,7 +105,7 @@ export const shellSlice: StateCreator<AppStore, [], [], ShellSlice> = (set, get)
       moments: Array.isArray(collection.moments) ? collection.moments : [],
     });
     if (profile) set({ profile });
-    else get().useGuestLibrary();
+    else { get().useGuestLibrary(); get().restoreLibrary(); }
 
     // локальные плейлисты — грузим сразу (работают и без входа)
     try {

@@ -1,3 +1,4 @@
+import { soundcloudLink } from "../shared/soundcloudLink";
 // Гостевой каталог и авторизованный API разделены. Запросы аккаунта уходят
 // только в api.soundcloud.com через OAuth-клиент с обновлением сессии.
 import { Soundcloud } from "soundcloud.ts";
@@ -57,7 +58,7 @@ export function ensureClientId(): Promise<string> {
 
 /** Толерантный разбор ответа: пустое тело -> null, битый JSON -> текст (не бросаем исключение). */
 async function parseResponse(res: Response, label: string): Promise<any> {
-  if (res.status === 401 || res.status === 403) throw new SoundCloudError(res.status);
+  if ([401,403,404,429].includes(res.status)) throw new SoundCloudError(res.status);
   if (!res.ok) throw new Error(`SoundCloud API ${res.status}: ${label}`);
   const text = await res.text();
   if (!text) return null;
@@ -305,13 +306,15 @@ export async function getPlaylist(idOrUrl: number | string): Promise<ScPlaylist>
   if (readProfile() && Number.isSafeInteger(id) && id > 0) {
     return withHydratedTracks(mapPlaylist(await fetchRawPlaylist(id,false)));
   }
-  if(readProfile() && typeof idOrUrl==="string"){
+  if(typeof idOrUrl==="string" && !/^\d+$/.test(idOrUrl)){
     const data=await resolve(idOrUrl);
     if(data.type!=="playlist")throw new Error("Это не плейлист");
     return data.playlist;
   }
-  await ensureClientId();
-  return withHydratedTracks(mapPlaylist(await sc.playlists.get(idOrUrl as any)));
+  resource("playlists",id);
+  const data=await publicFetch("playlists/"+id+"?representation=full");
+  if(idOf(data)!==id) throw new Error("Плейлист недоступен");
+  return withHydratedTracks(mapPlaylist(data));
 }
 
 export async function getRelated(trackId: number): Promise<ScTrack[]> {
@@ -384,24 +387,49 @@ function changePlaylist(playlistId: number, trackId: number, add: boolean): Prom
 export const addToPlaylist = (playlistId: number, trackId: number) => changePlaylist(playlistId, trackId, true);
 export const removeFromPlaylist = (playlistId: number, trackId: number) => changePlaylist(playlistId, trackId, false);
 
-export async function resolve(url: string): Promise<ResolveResult> {
-  const link = new URL(url);
-  if (link.protocol !== "https:" || link.port || link.username || link.password || !/^(?:(?:on|www|m)\.)?soundcloud\.com$/i.test(link.hostname)) throw new Error("Вставьте ссылку SoundCloud");
-  if (readProfile()) {
-    const data = await authedFetch("resolve?url=" + encodeURIComponent(link.href));
-    if(data?.kind==="playlist" && idOf(data)){
-      const full=Array.isArray(data.tracks)&&data.track_count===data.tracks.length&&data.tracks.every(idOf);
-      return {type:"playlist",playlist:full?await withHydratedTracks(mapPlaylist(data)):await getPlaylist(idOf(data))};
-    }
-    if (data?.kind === "track" && idOf(data)) return { type: "track", track: mapTrack(data) };
-    throw new Error("Это не трек и не плейлист");
+// Only use the public share host for short-link expansion. Never attach OAuth.
+async function expandShare(link:URL):Promise<URL>{
+  const signal=AbortSignal.timeout(10000);
+  for(let hop=0;hop<4;hop++){
+    const response=await fetch(link.href,{redirect:"manual",signal});
+    await response.body?.cancel();
+    const location=response.headers.get("location");
+    if(!location || ![301,302,303,307,308].includes(response.status))break;
+    const next=new URL(location,link);
+    if(next.protocol!=="https:" || next.username || next.password || next.port ||
+        !/^(?:(?:www|m|on)\.)?soundcloud\.com$/i.test(next.hostname))break;
+    link=soundcloudLink(next.href);
+    if(link.hostname!=="on.soundcloud.com")return link;
   }
-  await ensureClientId();
-  const r = await sc.resolve.get(link.href);
-  if (r?.kind === "playlist") return { type: "playlist", playlist: await getPlaylist(r.id) };
-  if (r?.kind === "track") return { type: "track", track: mapTrack(r) };
-  if (r?.id && r?.title) return { type: "track", track: mapTrack(r) };
-  throw new Error("Ссылка SoundCloud не распознана");
+  throw new Error("Не удалось раскрыть короткую ссылку. Скопируйте полный адрес со страницы SoundCloud");
+}
+
+export async function resolve(url:string):Promise<ResolveResult>{
+  let link=soundcloudLink(url);
+  const account=readProfile()?.id;
+  // The guest SDK's resolve.get(url) returns a number. We need the full
+  // resource, including its kind and URN, before choosing a detail endpoint.
+  const lookup=(u:URL)=>{
+    const path="resolve?url="+encodeURIComponent(u.href);
+    return account?authedFetch(path):publicFetch(path);
+  };
+  let data;
+  if(link.hostname==="on.soundcloud.com"){
+    if(account){
+      try{ data=await lookup(link) }
+      catch(err){ if(!(err instanceof SoundCloudError && [400,404,422].includes(err.status)))throw err }
+    }
+    if(!data?.kind){link=await expandShare(link);data=undefined}
+  }
+  data??=await lookup(link);
+  const id=idOf(data);
+  if(id && (data.kind==="playlist" || data.urn?.startsWith("soundcloud:playlists:"))){
+    const full=Array.isArray(data.tracks) && data.tracks.length===data.track_count && data.tracks.every(idOf);
+    const playlist=full ? await withHydratedTracks(mapPlaylist(data)) : await getPlaylist(id);
+    return {type:"playlist",playlist};
+  }
+  if(id && (data.kind==="track" || data.urn?.startsWith("soundcloud:tracks:")))return {type:"track",track:mapTrack(data)};
+  throw new Error("Вставьте ссылку на конкретный трек или плейлист SoundCloud");
 }
 /** По OAuth используем доступные трансляции. Для отрывка явно возвращаем отметку preview. */
 export async function getStream(trackId: number): Promise<StreamInfo> {
@@ -434,6 +462,66 @@ export async function getStream(trackId: number): Promise<StreamInfo> {
 }
 
 // ---------- пользовательские данные (OAuth) ----------
+
+// A public profile is a read-only source. It is never used for OAuth or /me.
+export async function libraryProfile(address:string):Promise<ScUser>{
+  if(typeof address!=="string")throw new Error("Укажите профиль SoundCloud");
+  const raw=address.trim().replace(/^@/,"");
+  const url=soundcloudLink(/^[a-zA-Z0-9_-]{1,100}$/.test(raw)?"https://soundcloud.com/"+raw:raw);
+  const link=url.hostname==="on.soundcloud.com"?await expandShare(url):url;
+  const match=link.pathname.match(/^\/([a-zA-Z0-9_-]{1,100})(?:\/(?:likes|sets|tracks|albums|reposts))?\/?$/i);
+  if(!match || /^(you|discover|search|stream|charts|upload|settings|login|feed)$/i.test(match[1]))
+    throw new Error("Укажите ссылку на профиль или @ник из адреса SoundCloud");
+  const data=await publicFetch("resolve?url="+encodeURIComponent("https://soundcloud.com/"+match[1]));
+  if(!idOf(data) || data?.kind!=="user")throw new Error("Не удалось найти этот профиль SoundCloud");
+  return mapUser(data);
+}
+
+function publicPage(id:number,section:"track_likes"|"playlists"|"playlist_likes",cursor?:string|null){
+  resource("users",id);
+  const path="/users/"+id+"/"+section;
+  const u=new URL(cursor || path+"?limit=100&linked_partitioning=1","https://api-v2.soundcloud.com");
+  if(u.origin!=="https://api-v2.soundcloud.com" || u.username || u.password || u.pathname!==path)
+    throw new Error("Неверная страница медиатеки");
+  u.hash="";
+  for(const key of ["client_id","oauth_token","access_token"])u.searchParams.delete(key);
+  return u.href;
+}
+
+export async function publicLikes(id:number,cursor?:string|null):Promise<LikesPage>{
+  const page=publicPage(id,"track_likes",cursor);
+  const data=await publicFetch(page);
+  const collection=items(data).map(x=>x.track??x).filter(x=>idOf(x)&&x.title&&x.kind!=="playlist").map(mapTrack);
+  const next=data?.next_href ? publicPage(id,"track_likes",data.next_href) : null;
+  return {collection,next:next===page?null:next};
+}
+
+async function profileLists(id:number,section:"playlists"|"playlist_likes"){
+  const result=new Map<number,ScPlaylist>();
+  const seen=new Set<string>();
+  let page:string|null=publicPage(id,section);
+  while(page && !seen.has(page) && seen.size<100){
+    seen.add(page);
+    const data=await publicFetch(page);
+    for(const row of items(data)){
+      const p=row.playlist??row;
+      if(!idOf(p) || !p.title || (p.kind && p.kind!=="playlist"))continue;
+      const list=mapPlaylist(p);
+      // Fetch a fresh track list on open. Keep cover metadata for cards.
+      result.set(list.id,{...list,artwork_url:list.artwork_url||list.tracks?.[0]?.artwork_url||null,tracks:[]});
+    }
+    page=data?.next_href?publicPage(id,section,data.next_href):null;
+  }
+  return {lists:[...result.values()],incomplete:!!page};
+}
+export async function publicPlaylists(id:number){
+  const [own,liked]=await Promise.allSettled([profileLists(id,"playlists"),profileLists(id,"playlist_likes")]);
+  if(own.status==="rejected" && liked.status==="rejected")throw own.reason;
+  const lists=own.status==="fulfilled"?own.value.lists:[];
+  const ids=new Set(lists.map(p=>p.id));
+  return {own:lists,liked:liked.status==="fulfilled"?liked.value.lists.filter(p=>!ids.has(p.id)):[],
+    incomplete:own.status==="rejected" || liked.status==="rejected" || own.value.incomplete || liked.value.incomplete};
+}
 
 export async function getLikes(cursor?: string | null): Promise<LikesPage> {
   const url = apiUrl(cursor || "me/likes/tracks?limit=100&linked_partitioning=true");

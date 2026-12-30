@@ -265,7 +265,7 @@ export function SearchPage() {
           </div>
         ) : empty ? (
           <SearchEmpty isLink={false} />
-        ) : isLink ? (
+        ) : isLink && !error && !searching ? (
           <SearchEmpty isLink />
         ) : error ? (
           <div className="flex flex-col items-center justify-center gap-4 h-full text-white/70" role="alert">

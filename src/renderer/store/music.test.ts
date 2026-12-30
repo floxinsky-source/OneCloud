@@ -10,7 +10,8 @@ import { librarySlice } from "./slices/library";
 import { DEFAULT_UI, type ScTrack, type ScPlaylist } from "../../shared/types";
 
 const io=vi.hoisted(()=>({
-  login:vi.fn(),getRelated:vi.fn(),getPlaylist:vi.fn(),saveCollection:vi.fn(async()=>undefined),setLike:vi.fn(),getLikes:vi.fn(),
+  libraryProfile:vi.fn(),publicLikes:vi.fn(),publicPlaylists:vi.fn(),
+  resolve:vi.fn(),login:vi.fn(),getRelated:vi.fn(),getPlaylist:vi.fn(),saveCollection:vi.fn(async()=>undefined),setLike:vi.fn(),getLikes:vi.fn(),
   switchTo:vi.fn(),fadeOutAndStop:vi.fn(),toast:vi.fn(),seek:vi.fn(),resume:vi.fn(),stop:vi.fn()
 }));
 vi.mock("../lib/autoTiming",()=>({maybeAutoTiming:vi.fn()}));
@@ -41,6 +42,19 @@ beforeEach(()=>{
 });
 describe("навигация по плейлистам",()=>{
   const list:ScPlaylist={...song(21),track_count:3,tracks:queue};
+  it("оставляет ссылку для повтора после ошибки и открывает плейлист без повторного запроса",async()=>{
+    const input="https://soundcloud.com/demo/sets/list?si=copy";
+    io.resolve.mockRejectedValueOnce(Error("fetch failed")).mockResolvedValueOnce({type:"playlist",playlist:list});
+    state().setQuery(input);
+    await state().handleLink();
+    expect(state().query).toBe(input);
+    expect(state().searchError).toContain("интернет");
+    await state().runSearch();
+    expect(state().openPlaylist).toMatchObject(list);
+    expect(state().query).toBe("");
+    expect(io.getPlaylist).not.toHaveBeenCalled();
+    expect(state().searching).toBe(false);
+  });
   it("отличает обрыв сети от пустого плейлиста и позволяет повторить",async()=>{
     io.getPlaylist.mockRejectedValueOnce(Error("fetch failed")).mockResolvedValueOnce(list);
     const load=state().openPlaylistPage(list);
@@ -129,6 +143,34 @@ describe("переход после плейлиста",()=>{
 });
 
 describe("медиатека",()=>{
+  it("объединяет лайки без дублей и не изменяет публичный аккаунт",async()=>{
+    store.setState({guestLikes:[song(10)]});
+    io.libraryProfile.mockResolvedValueOnce(user);
+    io.publicLikes.mockResolvedValue({collection:[song(9),song(10)],next:null});
+    io.publicPlaylists.mockResolvedValue({own:[],liked:[],incomplete:false});
+    await state().attachLibrary("demo");
+    expect(state().likes.map(t=>t.id)).toEqual([10,9]);
+    expect(state().profile).toBeNull();
+    await state().toggleLike(song(9));
+    await state().loadLikes();
+    expect(state().likes.map(t=>t.id)).toEqual([10]);
+    expect(io.setLike).not.toHaveBeenCalled();
+    state().detachLibrary();
+    expect(state().librarySource).toBeNull();
+    expect(state().likes.map(t=>t.id)).toEqual([10]);
+  });
+  it("отбрасывает ответы после отключения профиля",async()=>{
+    const slow=deferred<{collection:ScTrack[],next:null}>();
+    io.libraryProfile.mockResolvedValueOnce(user);
+    io.publicLikes.mockReturnValueOnce(slow.promise);
+    io.publicPlaylists.mockResolvedValueOnce({own:[],liked:[],incomplete:false});
+    await state().attachLibrary("demo");
+    state().detachLibrary();
+    slow.resolve({collection:[song(42)],next:null});
+    await slow.promise;
+    expect(state().likes).toHaveLength(0);
+    expect(state().likesLoading).toBe(false);
+  });
   it("хранит гостевые лайки отдельно от аккаунта",async()=>{
     await state().toggleLike(song(4));
     expect(io.setLike).not.toHaveBeenCalled();

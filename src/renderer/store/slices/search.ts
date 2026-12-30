@@ -5,7 +5,8 @@ import { readableMessage } from "../../lib/message";
 import { extractItems } from "../helpers";
 import type { AppStore, SearchSlice } from "../types";
 
-export const SC_LINK = /^https:\/\/(?:(?:www|m|on)\.)?soundcloud\.com\//i;
+import { SC_LINK } from "../../../shared/soundcloudLink";
+export { SC_LINK };
 export const searchSlice: StateCreator<AppStore, [], [], SearchSlice> = (set, get) => {
   let revision=0;
   let active:number|null=null;
@@ -95,22 +96,25 @@ export const searchSlice: StateCreator<AppStore, [], [], SearchSlice> = (set, ge
 
   handleLink: async () => {
     const q = get().query.trim();
-    if (!SC_LINK.test(q)) return;
+    if (!SC_LINK.test(q) || active===revision) return;
     const stamp = ++revision;
-    set({ query: "", results: {}, searching: true, lineSearch:false, searchError:"" });
+    active=stamp;
+    set({ results: {}, searching: true, lineSearch:false, searchError:"" });
     try {
       const r = await api().resolve(q);
       if (revision !== stamp) return;
+      set({query:""});
       if (r.type === "track") {
         // радио-режим: очередь доберётся похожими, чтобы prev/next работали
         get().playTrack(r.track);
         get().toast(`Играет: ${r.track.title}`, "success");
       } else {
-        await get().openPlaylistPage(r.playlist);
+        await get().openPlaylistPage(r.playlist, true);
       }
     } catch (err) {
-      if (stamp === revision) get().toast(`Ссылка не распознана: ${(err as Error).message}`, "error");
+      if (stamp === revision) set({searchError:readableMessage((err as Error).message)});
     } finally {
+      if(active===stamp)active=null;
       if (stamp === revision) set({ searching: false });
     }
   },

@@ -351,6 +351,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.lyricsGeniusSave, (_e, token?: string) => genius.saveGeniusToken(token));
   ipcMain.handle(IPC.lyricsByLine, (_e, line: string) => searchLyricsByLine(String(line ?? "")));
   ipcMain.handle(IPC.authStatus, () => auth.status());
+  ipcMain.handle(IPC.libraryProfile, (_event,address:string)=>sc.libraryProfile(address));
+  ipcMain.handle(IPC.publicLikes, (_event,id:number,cursor?:string|null)=>sc.publicLikes(id,cursor));
+  ipcMain.handle(IPC.publicPlaylists, (_event,id:number)=>sc.publicPlaylists(id));
   ipcMain.handle(IPC.webAccount, (event,mode)=>{
     const parent=getMainWindow();
     if(!parent || event.sender!==parent.webContents)throw new Error("Окно недоступно");

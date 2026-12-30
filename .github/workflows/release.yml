@@ -44,6 +44,12 @@ jobs:
       - name: Build renderer
         run: npm run build
 
+      - name: Configure public SoundCloud OAuth settings
+        run: node scripts/configure-soundcloud.mjs
+        env:
+          SOUNDCLOUD_CLIENT_ID: ${{ vars.SOUNDCLOUD_CLIENT_ID }}
+          ONECLOUD_AUTH_URL: ${{ vars.ONECLOUD_AUTH_URL }}
+
       - name: Build main + preload
         run: npm run build:main
 

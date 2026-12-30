@@ -20,7 +20,7 @@ import { SC_LINK } from "../store/slices/search";
 import { Cover } from "./Cover";
 
 export function TitleBar() {
-  const profile = useApp(s=>s.profile);
+  const profile = useApp(s=>s.profile??s.librarySource);
   const canBack = useApp(s=>s.backStack.length > 0);
   const canGo = useApp(s=>s.fwdStack.length > 0);
   const query = useApp((s) => s.query);
@@ -182,7 +182,7 @@ export function TitleBar() {
 
       <button className="oc-profile" aria-label="Аккаунты и сервисы" onClick={()=>useApp.getState().openAccounts()}>
         {profile?.avatar_url ? <img alt="" src={profile.avatar_url}/> : <CircleUserRound size={18}/>}
-        <span>{profile?.username ?? "Войти"}</span>
+        <span>{profile?.username ?? "Аккаунты"}</span>
       </button>
       {/* кнопки окна */}
       <div className="flex items-center gap-1 no-drag ml-1">

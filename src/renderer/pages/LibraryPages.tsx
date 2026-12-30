@@ -1,3 +1,5 @@
+import { LibrarySource } from "../components/LibrarySource";
+import { SC_LINK } from "../../shared/soundcloudLink";
 import { Link2, LoaderCircle, Plus, Search } from "lucide-react";
 import { api } from "../api";
 import { motion } from "framer-motion";
@@ -136,6 +138,7 @@ function ListHeader({
 
 function LikesContent() {
   const likes = useApp((s) => s.likes);
+  const error=useApp(s=>s.likesError);
   const likesNext = useApp((s) => s.likesNext);
   const likesLoading = useApp((s) => s.likesLoading);
   const loadMoreLikes = useApp((s) => s.loadMoreLikes);
@@ -144,7 +147,7 @@ function LikesContent() {
   // авто-подгрузка при появлении sentinel во вьюпорте
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el) return;
+    if (!el || !likesNext || error || likesLoading) return;
     const io = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) void loadMoreLikes();
@@ -153,9 +156,10 @@ function LikesContent() {
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [likesNext, loadMoreLikes]);
+  }, [likesNext, loadMoreLikes, error, likesLoading]);
 
   if (!likes.length && likesLoading) return <SkeletonGrid />;
+  if(!likes.length && (likesNext||error))return <button className="oc-secondary" onClick={()=>void (likesNext?loadMoreLikes():useApp.getState().loadLikes())}>Повторить</button>;
   if (!likes.length) {
     return <Empty icon={<HeartIcon size={26} />} text="Пока нет лайков. Нажми на сердце рядом с треком, чтобы сохранить его здесь." />;
   }
@@ -185,6 +189,8 @@ function LikesContent() {
 }
 
 export function LikesPage() {
+  const source=useApp(s=>s.librarySource);
+  const err=useApp(s=>s.likesError);
   const profile = useApp((s) => s.profile);
   const likes = useApp((s) => s.likes);
   const loadLikes = useApp((s) => s.loadLikes);
@@ -193,14 +199,16 @@ export function LikesPage() {
   // автозаполнение пустого списка (дальше — вручную «Обновить», чтобы не схлопывать подгруженное)
   const shouldLoad = useCallback(() => {
     const st = useApp.getState();
-    if (!st.profile || st.likesLoading) return false;
-    return st.likes.length === 0 && Date.now() - st.likesAt > REFRESH_MS;
+    if ((!st.profile && !st.librarySource) || st.likesLoading) return false;
+    return (st.librarySource?st.sourceLikes.length<=100:st.likes.length===0) && Date.now()-st.likesAt>REFRESH_MS;
   }, []);
   useAutoRefresh(shouldLoad, loadLikes);
 
   return (
     <div className="h-full flex flex-col px-6 py-5 gap-4 min-h-0">
-      <ListHeader title={profile ? "Лайки" : "Лайки на устройстве"} count={likes.length} unit="треков" tracks={likes} onRefresh={profile ? () => void loadLikes() : undefined} refreshing={likesLoading} />
+      <ListHeader title="Лайки" count={likes.length} unit="треков" tracks={likes} onRefresh={profile||source ? () => void loadLikes() : undefined} refreshing={likesLoading} />
+      {!profile&&<LibrarySource/>}
+      {err&&<p role="alert" className="oc-note">{err}</p>}
       <div className="flex-1 min-h-0 overflow-y-auto pr-1 pb-2">
         <LikesContent />
       </div>
@@ -211,6 +219,9 @@ export function LikesPage() {
 // ---------- плейлисты ----------
 
 export function PlaylistsPage() {
+  const source=useApp(s=>s.librarySource);
+  const favorites=useApp(s=>s.sourceFavorites);
+  const err=useApp(s=>s.listsError);
   const profile = useApp((s) => s.profile);
   const playlists = useApp((s) => s.playlists);
   const playlistsLoading = useApp((s) => s.playlistsLoading);
@@ -221,13 +232,13 @@ export function PlaylistsPage() {
   const [busy,setBusy] = useState(false);
   const shouldLoad = useCallback(() => {
     const s = useApp.getState();
-    return Boolean(s.profile && !s.playlistsLoading && Date.now()-s.playlistsAt>REFRESH_MS);
+    return Boolean((s.profile||s.librarySource) && !s.playlistsLoading && Date.now()-s.playlistsAt>REFRESH_MS);
   },[]);
   useAutoRefresh(shouldLoad,loadPlaylists);
   const save = async () => {
     if (busy || !link.trim()) return;
     const app=useApp.getState();
-    if(!/^https:\/\/(?:(?:www|m|on)\.)?soundcloud\.com\/\S+/i.test(link.trim())){
+    if(!SC_LINK.test(link.trim())){
       app.toast("Нужна ссылка на плейлист SoundCloud","error");return;
     }
     setBusy(true);
@@ -251,27 +262,30 @@ export function PlaylistsPage() {
     <PlaylistCard playlist={p} key={p.id}/>)}</div>;
   return <div className="oc-page oc-library">
     <div className="oc-library-head"><h1>Плейлисты</h1><PlaylistTabs/></div>
+    {!profile&&<LibrarySource/>}
+    {(profile||source)&&<>
+      <h2>{source?"Плейлисты профиля":"Мои в SoundCloud"} <span>{playlists.length}</span>
+        <button className="oc-icon" aria-label="Обновить плейлисты" disabled={playlistsLoading} onClick={()=>void loadPlaylists()}>
+          <RefreshIcon size={16} className={playlistsLoading?"animate-spin":""}/></button>
+      </h2>
+      {err&&<p role="alert" className="oc-note">{err}</p>}
+      {playlists.length?cards(playlists):playlistsLoading?<SkeletonGrid/>:!err&&
+        <p className="oc-note">{source?"У профиля нет открытых плейлистов.":"Пока нет плейлистов. Нажми на плюс рядом с треком, чтобы создать первый."}</p>}
+      {favorites.length>0&&<><h2>Понравившиеся плейлисты <span>{favorites.length}</span></h2>{cards(favorites)}</>}
+    </>}
     <form className="oc-add-link" onSubmit={e=>{e.preventDefault();void save()}}>
-      <label><Link2 size={17}/><input className="oc-input" aria-label="Ссылка на плейлист" type="url"
+      <label><Link2 size={17}/><input className="oc-input" aria-label="Ссылка на плейлист" type="text" inputMode="url"
         value={link} onChange={e=>setLink(e.target.value)} placeholder="Вставь ссылку на плейлист SoundCloud" disabled={busy}/></label>
       <button className="oc-primary" disabled={busy||!link.trim()}>
         {busy?<LoaderCircle size={16} className="animate-spin"/>:<Plus size={16}/>}Сохранить</button>
       <button type="button" onClick={findPlaylists} className="oc-secondary"><Search size={16}/>Найти</button>
     </form>
-    <h2>Сохранённые <span>{saved.length}</span></h2>
-    {saved.length?cards(saved):<div className="oc-collection-empty">
+    {(saved.length>0||(!source&&!profile))&&<h2>Сохранённые <span>{saved.length}</span></h2>}
+    {saved.length?cards(saved):!source&&!profile&&<div className="oc-collection-empty">
       <div><strong>Сохрани подборки других авторов</strong>
       <p>Вставь ссылку выше или нажми на закладку в поиске. При открытии список треков обновится.</p></div>
       <button className="oc-secondary" onClick={findPlaylists}><Search size={16}/>Поиск плейлистов</button>
     </div>}
-    <h2>Мои в SoundCloud {profile && <><span>{playlists.length}</span>
-      <button className="oc-icon" aria-label="Обновить плейлисты" disabled={playlistsLoading} onClick={()=>void loadPlaylists()}>
-        <RefreshIcon size={16} className={playlistsLoading?"animate-spin":""}/></button></>}</h2>
-    {!profile ? <div className="oc-collection-empty">
-      <div><strong>Подключи свой аккаунт</strong><p>Свои плейлисты можно создавать и без входа на вкладке «На устройстве».</p></div>
-      <button className="oc-secondary" onClick={()=>useApp.getState().openAccounts()}>Войти в SoundCloud</button>
-    </div> : playlists.length?cards(playlists):playlistsLoading?<SkeletonGrid/>:
-      <p className="oc-note">Чтобы создать плейлист, нажми на плюс рядом с треком и выбери SoundCloud.</p>}
   </div>;
 }
 

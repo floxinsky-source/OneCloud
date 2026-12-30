@@ -213,6 +213,7 @@ export function SettingsPage() {
   const ui = useApp((s) => s.ui);
   const setUi = useApp((s) => s.setUi);
   const profile = useApp((s) => s.profile);
+  const source = useApp(s=>s.librarySource);
   const doLogout = useApp((s) => s.doLogout);
   const clearLyricsCache = useApp((s) => s.clearLyricsCache);
   const shiftLyrics = useApp((s) => s.shiftLyrics);
@@ -386,8 +387,8 @@ export function SettingsPage() {
       </>}
       {tab==="accounts" && <>
         <Section title="SoundCloud">
-          <Row title={profile?.username||"Вход через браузер"} hint={profile?"Лайки и плейлисты синхронизируются":"Без входа твоя коллекция остаётся на компьютере"}>
-            <button className="oc-secondary" onClick={()=>useApp.getState().openAccounts()}>{profile?"Управление":"Подключить"}</button>
+          <Row title={profile?.username||source?.username||"Подключить медиатеку"} hint={profile?"Лайки и плейлисты синхронизируются":source?"Публичная медиатека · изменения сохраняются на устройстве":"Плейлисты и лайки по ссылке на профиль"}>
+            <button className="oc-secondary" onClick={()=>useApp.getState().openAccounts()}>{profile||source?"Управление":"Подключить"}</button>
             {profile && <button className="oc-link" onClick={()=>void doLogout()}><LogoutIcon size={15}/>Выйти</button>}
           </Row>
         </Section>

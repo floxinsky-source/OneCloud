@@ -282,6 +282,18 @@ button:disabled {opacity:.34}
 .oc-segments button {display:inline-flex;align-items:center;justify-content:center;flex:1 0 auto;gap:7px;border-radius:10px;font-size:12.5px;font-weight:560;padding:8px 14px;color:#b5adb5;white-space:nowrap}
 .oc-segments button:hover {color:#fff;background:#ffffff0c}
 .oc-segments button[aria-pressed=true] {color:#fff;background:#ffffff1d;box-shadow:inset 0 1px #ffffff20,0 2px 6px #0002}
+.oc-source {display:flex;flex-direction:column;gap:14px;flex:none;padding:16px 18px;border-radius:19px;background:linear-gradient(115deg,#c724361a,#ffffff05 78%);border:1px solid #ffffff16}
+.oc-library>.oc-source {margin-top:18px}
+.oc-source-row,.oc-source form {display:flex;align-items:center;gap:12px}
+.oc-source .oc-input {flex:1;width:100%;min-width:0}
+.oc-source-avatar {display:grid;place-items:center;overflow:hidden;border-radius:14px;flex:none;color:#ff8276;width:42px;height:42px;background:#fa3e421e}
+.oc-source-avatar img {object-fit:cover;width:100%;height:100%}
+.oc-source-detail {display:flex;flex-direction:column;gap:3px;flex:1;min-width:0}
+.oc-source-detail strong {font-size:14px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.oc-source-detail small,.provider-box .oc-source-detail small {margin:0;font-size:12px;color:#c4b7bc;line-height:1.45}
+.oc-source.compact {padding:0;background:none;border:0;gap:10px}
+.oc-source.compact:not(:has(.oc-secondary)) .oc-source-row {display:none}
+.oc-source [role=alert],.oc-source>[role=alert]{color:#ff958e;margin:0;font-size:13px}
 .oc-library-head {display:flex;gap:18px;align-items:center;justify-content:space-between;flex-shrink:0}
 .oc-library-head h1 {font-size:27px;font-weight:750;margin-right:auto}
 .oc-add-link {display:flex;align-items:center;gap:10px;margin:24px 0 0}

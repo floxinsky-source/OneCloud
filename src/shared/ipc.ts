@@ -54,6 +54,9 @@ export const IPC = {
   /** состояние настройки OAuth для входа в браузере */
   authStatus: "auth:status",
   webAccount: "auth:web",
+  libraryProfile: "library:profile",
+  publicLikes: "library:likes",
+  publicPlaylists: "library:playlists",
   authCancel: "auth:cancel",
   sessionExpired:"auth:expired",
   authCached: "auth:cached",
@@ -179,7 +182,10 @@ export interface OneCloudApi {
   /** поиск песни по строчке из текста (LRCLIB, минимум 2 слова) */
   findLyricsByLine(line: string): Promise<LineSearchResult[]>;
   soundcloudStatus(): Promise<{configured:boolean}>;
-  openWebAccount(mode:"soundcloud"|"spotify"|"sc-browser"|"sp-browser"):Promise<void>;
+  libraryProfile(address:string):Promise<ScUser>;
+  publicLikes(id:number,cursor?:string|null):Promise<LikesPage>;
+  publicPlaylists(id:number):Promise<{own:ScPlaylist[];liked:ScPlaylist[];incomplete:boolean}>;
+  openWebAccount(mode:"soundcloud"|"spotify"|"sc-browser"|"sp-browser"):Promise<string|null|void>;
   cancelLogin(): Promise<void>;
   onSessionExpired(cb:()=>void):()=>void;
   cachedProfile(): Promise<Profile | null>;

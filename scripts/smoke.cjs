@@ -62,7 +62,10 @@ for(const [,name,channel] of fs.readFileSync(path.join(root,"src/shared/ipc.ts")
       case "settingsSave":settings=v;return;
       case "authCached":case "restore":return account;
       case "authStatus":return {configured:member,redirect:"onecloud://auth/soundcloud"};
-      case "webAccount":webCalls.push(v);return;
+      case "webAccount":webCalls.push(v);return args.includes("--connect")?"demo":null;
+      case "libraryProfile":return profile;
+      case "publicPlaylists":return {own,liked:[list],incomplete:false};
+      case "publicLikes":return {collection:tracks.slice(9),next:null};
       case "login":return null;
       case "like":if(expired)throw Error("AuthError: Сессия SoundCloud недействительна, войдите заново");return true;
       case "logout":account=null;return;
@@ -172,13 +175,42 @@ async function main(){
   else {await click(".oc-release-notes .oc-primary",870);for(let i=0;i<26 && await js("!!document.querySelector('.oc-release-notes')");i++){await wait(100)};assert(!(await js("!!document.querySelector('.oc-release-notes')")))}
   assert.equal(await js("localStorage.getItem('oc-whatsnew')"),version);
   await shot(fresh?"empty":"home");
+  if(args.includes("--library")||args.includes("--connect")){
+    if(args.includes("--connect")){
+      await click(".oc-profile");
+      await click('[data-service="soundcloud"]');
+    }else{
+      await click("=Плейлисты");
+      await input(".oc-source input","@demo");
+      await click(".oc-source .oc-primary");
+    }
+    await until("document.querySelectorAll('.oc-library .oc-card-info').length===2","missing public lists");
+    await shot("library-connected");
+    await click(".oc-library .oc-card-info");
+    await until("document.querySelector('main [role=button][aria-label=\"Письма из мая\"]')","playlist rows missing");
+    await shot("library-tracks");
+    await click("main [role=button][aria-label='Письма из мая']");
+    await until("document.querySelector('.oc-player').innerText.includes('Письма из мая')","playlist did not play");
+    await click("=Лайки");
+    await shot("library-likes");
+    await click("main [aria-label='Играть · Наши города']");
+    await until("document.querySelector('.oc-player').innerText.includes('Наши города')","like did not play");
+    await reload();
+    await click("=Плейлисты");
+    await until("document.querySelectorAll('.oc-library .oc-card-info').length===2","library not restored");
+    assert(!calls.includes("like"));
+    assert.equal(webCalls.length,args.includes("--connect")?1:0);
+    return;
+  }
   if(args.includes("--web")){
     await click(".oc-profile");
     await shot("web-account");
-    assert.equal(await js("document.querySelectorAll('.oc-account input').length"),0);
+    assert.equal(await js("document.querySelectorAll('.oc-account input').length"),1);
     for(const name of ["soundcloud","spotify"]){
       await click('[data-service="'+name+'"]',120);
+      await until("document.querySelector('[data-browser="+name+"]:enabled')","web window did not open");
       await click('[data-browser="'+name+'"]',120);
+      await until("document.querySelector('[data-service="+name+"]:enabled')","browser did not open");
     }
     assert.deepEqual(webCalls,["soundcloud","sc-browser","spotify","sp-browser"]);
     assert(!calls.includes("login"));

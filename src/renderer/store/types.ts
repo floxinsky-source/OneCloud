@@ -167,7 +167,7 @@ export interface NavSlice {
   setPage: (page: Page) => void;
   goBack: () => void;
   goForward: () => void;
-  openPlaylistPage: (playlist: ScPlaylist) => Promise<void>;
+  openPlaylistPage: (playlist: ScPlaylist, resolved?: boolean) => Promise<void>;
   /** страница артиста: профиль, треки, альбомы, подписка */
   openArtistPage: (userId: number) => Promise<void>;
   loadArtistTracks: () => Promise<void>;
@@ -190,6 +190,15 @@ export interface LibrarySlice extends LocalCollection {
   toggleMoment: () => void;
   removeMoment: (moment: import("../../shared/types").Moment) => void;
   playMoment: (moment: import("../../shared/types").Moment) => void;
+  librarySource: Profile | null;
+  sourcePending:boolean;
+  sourceLikes:ScTrack[];
+  sourceFavorites:ScPlaylist[];
+  listsError:string;
+  likesError:string;
+  attachLibrary:(address:string)=>Promise<boolean>;
+  restoreLibrary:()=>void;
+  detachLibrary:()=>void;
   useGuestLibrary: () => void;
   profile: Profile | null;
   /** подключённые сервисы (SoundCloud, Spotify, Яндекс Музыка, YouTube) */
